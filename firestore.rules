@@ -1,0 +1,14 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Allow anyone to read the flavors menu
+    match /flavors/{document=**} {
+      allow read: if true;
+    }
+    
+    // Allow anyone to place an order (create only)
+    match /orders/{document=**} {
+      allow create: if true;
+    }
+  }
+}
