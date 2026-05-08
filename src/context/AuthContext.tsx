@@ -5,12 +5,13 @@ import {
     signInWithEmailAndPassword,
     signOut,
     onAuthStateChanged,
-    type User
+    type User,
+    type UserCredential
 } from 'firebase/auth';
 
 interface AuthContextType {
     currentUser: User | null;
-    signup: (email: string, pass: string) => Promise<void>;
+    signup: (email: string, pass: string) => Promise<UserCredential>;
     login: (email: string, pass: string) => Promise<void>;
     logout: () => Promise<void>;
     loading: boolean;
@@ -37,7 +38,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }, []);
 
     const signup = async (email: string, pass: string) => {
-        await createUserWithEmailAndPassword(auth, email, pass);
+        return await createUserWithEmailAndPassword(auth, email, pass);
     };
 
     const login = async (email: string, pass: string) => {

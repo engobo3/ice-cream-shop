@@ -9,12 +9,54 @@ const Login: React.FC = () => {
     const { login, signup } = useAuth();
     const navigate = useNavigate();
 
+    const handleRedirect = async (uid: string) => {
+        try {
+            // Fetch user profile to get role
+            // We need to import db and doc/getDoc
+            const { doc, getDoc } = await import('firebase/firestore');
+            const { db } = await import('../firebase');
+
+            const userDoc = await getDoc(doc(db, 'users', uid));
+            if (userDoc.exists()) {
+                const userData = userDoc.data();
+                const role = userData.role || 'customer';
+
+                switch (role) {
+                    case 'admin':
+                        navigate('/admin');
+                        break;
+                    case 'manager':
+                        navigate('/manager');
+                        break;
+                    case 'employee':
+                        navigate('/employee');
+                        break;
+                    default:
+                        navigate('/'); // Customer
+                }
+            } else {
+                navigate('/');
+            }
+        } catch (error) {
+            console.error("Error fetching user role:", error);
+            navigate('/');
+        }
+    };
+
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
         try {
             setError('');
             await login(email, password);
-            navigate('/');
+            // Get current user after login (it should be set in AuthContext but we can't access it immediately synchronously if context updates)
+            // But login() waits for signInWithEmailAndPassword.
+            // We can get the user from auth.currentUser or wait.
+            const { auth } = await import('../firebase');
+            if (auth.currentUser) {
+                await handleRedirect(auth.currentUser.uid);
+            } else {
+                navigate('/');
+            }
         } catch (err) {
             setError('Failed to log in');
             console.error(err);
@@ -25,12 +67,17 @@ const Login: React.FC = () => {
         try {
             setError('');
             await login('demo@scoops.drc', 'password123');
-            navigate('/');
+            const { auth } = await import('../firebase');
+            if (auth.currentUser) {
+                await handleRedirect(auth.currentUser.uid);
+            }
         } catch (err: any) {
             // If user not found, create it
             if (err.code === 'auth/user-not-found' || err.code === 'auth/invalid-credential') {
                 try {
                     await signup('demo@scoops.drc', 'password123');
+                    // Create default profile for demo user? 
+                    // Context handles it but maybe delayed.
                     navigate('/');
                 } catch (signupErr) {
                     setError('Failed to create demo account');
@@ -86,6 +133,25 @@ const Login: React.FC = () => {
                 >
                     🎓 Compte Démo (Recruteur)
                 </button>
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', margin: '1rem 0' }}>
+                    <div style={{ flex: 1, height: '1px', background: '#ddd' }}></div>
+                    <span style={{ color: '#888', fontSize: '0.9rem' }}>EMPLOYEE</span>
+                    <div style={{ flex: 1, height: '1px', background: '#ddd' }}></div>
+                </div>
+
+                <Link
+                    to="/procurement"
+                    className="btn btn-outline"
+                    style={{
+                        borderRadius: '8px',
+                        textAlign: 'center',
+                        fontWeight: 'bold',
+                        display: 'block'
+                    }}
+                >
+                    🛒 Go to Buyer Mode
+                </Link>
             </form>
 
             <div style={{ marginTop: '1rem', textAlign: 'center' }}>

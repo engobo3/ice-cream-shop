@@ -1,8 +1,7 @@
-import React from 'react';
-import { render, screen, cleanup, act, waitFor, fireEvent } from '@testing-library/react';
+import { render, screen, cleanup, act, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import OrderModal from '../OrderModal';
-import { describe, it, expect, afterEach, vi, beforeEach } from 'vitest';
+import { vi } from 'vitest';
 import * as CartContext from '../../context/CartContext';
 
 const mockUseCart = vi.spyOn(CartContext, 'useCart');
@@ -28,12 +27,7 @@ describe('OrderModal', () => {
         });
     });
 
-    const mockFlavor = {
-        id: 'f1',
-        name: 'Vanilla Dream',
-        price: '$5.00',
-        image: 'vanilla.jpg'
-    };
+    const mockFlavor = { id: '1', name: 'Vanilla', price: 500, image: 'vanilla.jpg' };
 
     it('renders nothing if flavor is null', () => {
         const { container } = render(<OrderModal flavor={null} onClose={vi.fn()} />);
@@ -42,7 +36,7 @@ describe('OrderModal', () => {
 
     it('renders modal with flavor details', () => {
         render(<OrderModal flavor={mockFlavor} onClose={vi.fn()} />);
-        expect(screen.getByText('Vanilla Dream')).toBeInTheDocument();
+        expect(screen.getByText('Vanilla')).toBeInTheDocument();
         expect(screen.getByText('Choisissez votre format.')).toBeInTheDocument();
     });
 
@@ -53,9 +47,9 @@ describe('OrderModal', () => {
         await user.click(screen.getByText('Ajouter au Panier'));
 
         expect(mockAddToCart).toHaveBeenCalledWith({
-            flavorId: 'f1',
-            name: 'Vanilla Dream',
-            price: '$5.00',
+            flavorId: '1',
+            name: 'Vanilla',
+            price: 500,
             type: 'cornet',
             quantity: 1,
             image: 'vanilla.jpg'
@@ -77,9 +71,9 @@ describe('OrderModal', () => {
         await user.click(screen.getByText('Ajouter au Panier'));
 
         expect(mockAddToCart).toHaveBeenCalledWith({
-            flavorId: 'f1',
-            name: 'Vanilla Dream',
-            price: '$5.00',
+            flavorId: '1',
+            name: 'Vanilla',
+            price: 500,
             type: 'pot',
             quantity: 2,
             image: 'vanilla.jpg'

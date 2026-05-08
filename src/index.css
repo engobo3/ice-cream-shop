@@ -1,30 +1,41 @@
-@import url('https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;800&family=Poppins:wght@400;600&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=SoDo+Sans:wght@300;400;600;700&family=Lander:wght@300;400;600&display=swap');
+/* Note: SoDo Sans is proprietary, using Open Sans/Merriweather or similar as fallbacks */
+@import url('https://fonts.googleapis.com/css2?family=Open+Sans:wght@400;600;700;800&family=Merriweather:wght@300;400;700&display=swap');
 
 :root {
-  /* Brand Colors */
-  --color-primary: #FFB7B2; /* Pastel Pink */
-  --color-secondary: #B5EAD7; /* Mint */
-  --color-accent: #E2F0CB; /* Cream/Greenish */
-  --color-dark: #3E2723; /* Dark Chocolate */
-  --color-light: #FFDAC1; /* Peach/Cream */
-  --color-white: #FFFFFF;
-  --color-text: #4A4A4A;
-  
+  /* Brand Colors - Kinshasa Tropical */
+  --color-primary: #D35400;
+  /* Warm Orange */
+  --color-secondary: #FFF3E6;
+  /* Warm Peach Cream */
+  --color-accent: #F4A261;
+  /* Sandy Golden Amber */
+  --color-warm-beige: #FFF8F0;
+  /* Warm Ivory */
+  --color-house-green: #5B2C0E;
+  /* Deep Chocolate Brown */
+
+  --color-white: #ffffff;
+  --color-black: #000000;
+  --color-text: #212121;
+  /* Almost Black */
+  --color-text-light: #595959;
+
   /* Spacing */
   --spacing-xs: 0.5rem;
   --spacing-sm: 1rem;
   --spacing-md: 2rem;
-  --spacing-lg: 4rem;
-  --spacing-xl: 8rem;
+  --spacing-lg: 3.5rem;
+  --spacing-xl: 5rem;
 
   /* Typography */
-  --font-heading: 'Outfit', sans-serif;
-  --font-body: 'Poppins', sans-serif;
-  
+  --font-heading: 'Open Sans', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-body: 'Open Sans', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+
   /* Shadows */
-  --shadow-sm: 0 4px 6px rgba(0,0,0,0.05);
-  --shadow-md: 0 10px 15px rgba(0,0,0,0.1);
-  --shadow-lg: 0 20px 25px rgba(0,0,0,0.15);
+  --shadow-sm: 0 2px 4px rgba(0, 0, 0, 0.08);
+  --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.12);
+  --shadow-hover: 0 6px 16px rgba(0, 0, 0, 0.15);
 }
 
 * {
@@ -37,15 +48,36 @@ body {
   font-family: var(--font-body);
   background-color: var(--color-white);
   color: var(--color-text);
-  line-height: 1.6;
+  line-height: 1.5;
   -webkit-font-smoothing: antialiased;
 }
 
-h1, h2, h3, h4, h5, h6 {
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
   font-family: var(--font-heading);
-  color: var(--color-dark);
+  color: var(--color-text);
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 1.25;
+}
+
+h1 {
+  font-size: 3rem;
   font-weight: 800;
-  line-height: 1.2;
+}
+
+h2 {
+  font-size: 2rem;
+  font-weight: 700;
+}
+
+h3 {
+  font-size: 1.5rem;
+  font-weight: 600;
 }
 
 button {
@@ -53,40 +85,125 @@ button {
   cursor: pointer;
   border: none;
   outline: none;
+  background: none;
 }
 
 a {
   text-decoration: none;
   color: inherit;
+  font-weight: 600;
+  transition: color 0.2s ease;
+}
+
+a:hover {
+  color: var(--color-primary);
 }
 
 /* Utilities */
 .container {
-  max-width: 1200px;
+  max-width: 1440px;
+  /* Starbucks uses a wider container */
   margin: 0 auto;
   padding: 0 var(--spacing-sm);
 }
 
+.section-padding {
+  padding-top: var(--spacing-lg);
+  padding-bottom: var(--spacing-lg);
+}
+
+/* Buttons */
 .btn {
   display: inline-block;
-  padding: 0.75rem 1.5rem;
+  padding: 7px 16px;
   border-radius: 50px;
   font-weight: 600;
-  transition: all 0.3s ease;
-  font-size: 1rem;
+  font-size: 0.9rem;
+  transition: all 0.2s ease;
+  border: 1px solid transparent;
+  line-height: 1.2;
 }
 
 .btn-primary {
-  background-color: var(--color-primary);
-  color: var(--color-dark);
+  background-color: var(--color-black);
+  color: var(--color-white);
+  border-color: var(--color-black);
 }
 
 .btn-primary:hover {
-  transform: translateY(-2px);
-  box-shadow: var(--shadow-md);
-  filter: brightness(1.05);
+  background-color: #333;
 }
 
-.section-padding {
-  padding: var(--spacing-lg) 0;
+.btn-outline {
+  background-color: transparent;
+  color: var(--color-black);
+  border-color: var(--color-black);
+}
+
+.btn-outline:hover {
+  background-color: rgba(0, 0, 0, 0.06);
+}
+
+.btn-green {
+  background-color: var(--color-primary);
+  color: var(--color-white);
+}
+
+.btn-green:hover {
+  background-color: #E67E22;
+  /* Slightly lighter on hover */
+}
+
+/* Section Styling */
+.section-full {
+  width: 100%;
+}
+
+/* Responsive Utilities */
+@media (max-width: 768px) {
+  :root {
+    --spacing-xs: 0.25rem;
+    --spacing-sm: 0.75rem;
+    --spacing-md: 1.5rem;
+    --spacing-lg: 2rem;
+    --spacing-xl: 3rem;
+  }
+
+  h1 {
+    font-size: 1.75rem;
+  }
+
+  h2 {
+    font-size: 1.35rem;
+  }
+
+  .section-padding {
+    padding-top: var(--spacing-md);
+    padding-bottom: var(--spacing-md);
+  }
+
+  .container {
+    padding: 0 var(--spacing-sm);
+  }
+
+  /* Helper classes for visibility */
+  .desktop-only {
+    display: none !important;
+  }
+}
+
+@media (max-width: 480px) {
+  h1 {
+    font-size: 1.5rem;
+  }
+
+  h2 {
+    font-size: 1.2rem;
+  }
+}
+
+@media (min-width: 769px) {
+  .mobile-only {
+    display: none !important;
+  }
 }

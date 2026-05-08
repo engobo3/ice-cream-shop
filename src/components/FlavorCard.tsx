@@ -28,14 +28,19 @@ const FlavorCard: React.FC<FlavorCardProps> = (props) => {
     } = props;
 
     // Price display logic
-    const priceDisplay = isSale && displayPrice && originalPrice ? (
+    const formatPrice = (p?: string | number) => {
+        if (typeof p === 'number') return `$${(p / 100).toFixed(2)}`;
+        return p;
+    };
+
+    const priceDisplay = isSale && displayPrice !== undefined && originalPrice !== undefined ? (
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end' }}>
             <span style={{ textDecoration: 'line-through', fontSize: '0.9rem', color: '#999' }}>${originalPrice.toFixed(2)}</span>
             <span style={{ fontWeight: 'bold', color: 'red', fontSize: '1.25rem' }}>${displayPrice.toFixed(2)}</span>
         </div>
     ) : (
         <span style={{ fontWeight: 'bold', color: 'var(--color-primary)', fontSize: '1.25rem' }}>
-            {props.price || props.flavor?.price}
+            {formatPrice(props.price || props.flavor?.price)}
         </span>
     );
 
@@ -94,7 +99,7 @@ const FlavorCard: React.FC<FlavorCardProps> = (props) => {
                 </p>
                 <button
                     className="btn btn-primary"
-                    style={{ width: '100%', borderRadius: '12px' }}
+                    style={{ width: '100%' }}
                     onClick={(e) => {
                         e.stopPropagation();
                         onOrder?.();

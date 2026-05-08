@@ -1,8 +1,8 @@
-import React from 'react';
+
 import { render, screen, cleanup } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import FlavorCard from '../FlavorCard';
-import { describe, it, expect, afterEach, vi } from 'vitest';
+import { vi } from 'vitest';
 
 describe('FlavorCard', () => {
     afterEach(() => {

@@ -1,14 +1,85 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Allow anyone to read the flavors menu
+    // Flavors: public read, authenticated users can write (for daily flavor toggle)
     match /flavors/{document=**} {
       allow read: if true;
+      allow write: if request.auth != null;
     }
     
     // Allow anyone to place an order (create only)
     match /orders/{document=**} {
       allow create: if true;
+      allow read: if request.auth != null; // Authenticated users can read orders
+    }
+
+    // Inventory & Warehouse Management
+    match /inventory_batches/{document=**} {
+      allow read, write: if request.auth != null;
+    }
+    match /inventory_events/{document=**} {
+      allow read, write: if request.auth != null;
+    }
+
+    // Procurement Logs
+    match /procurement_logs/{document=**} {
+      allow read, write: if request.auth != null;
+    }
+    
+    // Shift Closes
+    match /shift_closes/{document=**} {
+        allow read, write: if request.auth != null;
+    }
+    
+    // Cash Movements (Payouts & Returns)
+    match /cash_movements/{document=**} {
+        allow read, write: if request.auth != null;
+    }
+
+    // Time Logs (Clock In/Out)
+    match /time_logs/{document=**} {
+        allow read, write: if request.auth != null;
+    }
+
+    // AI Insights Cache (written by Cloud Functions admin SDK, read by authenticated users)
+    match /ai_insights/{document=**} {
+      allow read: if request.auth != null;
+    }
+
+    // AI Recommendations Cache (public read, written by Cloud Functions only)
+    match /ai_recommendations/{document=**} {
+      allow read: if true;
+    }
+
+    // Shifts (Schedule)
+    match /shifts/{shiftId} {
+        allow read: if request.auth != null;
+        allow write: if request.auth != null &&
+            get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['manager', 'admin'];
+    }
+
+    // User Management Rules
+    match /users/{userId} {
+      // Staff can read any profile (needed for TodayTeam + ManagerDashboard)
+      allow read: if request.auth != null && (
+        request.auth.uid == userId ||
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['employee', 'manager', 'admin']
+      );
+      
+      // Only Admins can update roles
+      // Users can update their own non-role fields (like points potentially, though usually that's server-side)
+      // For simplicity, let's say only admins can write to users for now, OR users can write their own but NOT the role field.
+      allow update: if request.auth != null && (
+        // Admin can do anything
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin' ||
+        // User can update own doc but NOT the 'role' field
+        (request.auth.uid == userId && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['role']))
+      );
+      
+      // Allow create on signup — enforce role must be 'customer'
+      allow create: if request.auth != null
+        && request.auth.uid == userId
+        && request.resource.data.role == 'customer';
     }
   }
 }

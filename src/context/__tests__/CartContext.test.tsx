@@ -1,8 +1,8 @@
-import React from 'react';
+
 import { render, screen, cleanup } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { CartProvider, useCart } from '../CartContext'; // Adjust path if needed
-import { describe, it, expect, afterEach, vi } from 'vitest';
+import { vi } from 'vitest';
 
 // Test component to consume the context
 const TestComponent = () => {
@@ -12,10 +12,10 @@ const TestComponent = () => {
         <div>
             <div data-testid="total-items">{totalItems}</div>
             <div data-testid="total-price">{totalPrice}</div>
-            <button onClick={() => addToCart({ flavorId: 'f1', name: 'Vanilla', price: '$5.00', type: 'cornet', quantity: 1, image: 'img.png' })}>
+            <button onClick={() => addToCart({ flavorId: 'f1', name: 'Vanilla', price: 5, type: 'cornet', quantity: 1, image: 'img.png' })}>
                 Add Vanilla
             </button>
-            <button onClick={() => addToCart({ flavorId: 'f2', name: 'Chocolate', price: '$6.00', type: 'pot', quantity: 2, image: 'img2.png' })}>
+            <button onClick={() => addToCart({ flavorId: 'f2', name: 'Chocolate', price: 6, type: 'pot', quantity: 2, image: 'img2.png' })}>
                 Add Chocolate
             </button>
 

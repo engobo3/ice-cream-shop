@@ -1,11 +1,11 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 
 export interface CartItem {
-    id: string; // Unique ID for the cart item (e.g. flavorId + type)
+    id: string; // Unique ID (e.g. flavorId + type)
     flavorId: string;
     name: string;
-    price: string;
-    type: 'cornet' | 'pot';
+    price: number; // Price in CENTS
+    type: 'cornet' | 'pot' | 'sachet';
     quantity: number;
     image: string;
 }
@@ -17,7 +17,7 @@ interface CartContextType {
     updateQuantity: (id: string, delta: number) => void;
     clearCart: () => void;
     totalItems: number;
-    totalPrice: number;
+    totalPrice: number; // Total in CENTS
 }
 
 const CartContext = createContext<CartContextType | undefined>(undefined);
@@ -41,19 +41,16 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }, [items]);
 
     const addToCart = (newItem: Omit<CartItem, 'id'>) => {
-        console.log("Adding to cart:", newItem);
         setItems(prev => {
             const id = `${newItem.flavorId}-${newItem.type}`;
             const existing = prev.find(item => item.id === id);
             if (existing) {
-                console.log("Updating existing item:", id);
                 return prev.map(item =>
                     item.id === id
                         ? { ...item, quantity: item.quantity + newItem.quantity }
                         : item
                 );
             }
-            console.log("Creating new item:", id);
             return [...prev, { ...newItem, id }];
         });
     };
@@ -77,8 +74,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const totalItems = items.reduce((sum, item) => sum + item.quantity, 0);
 
     const totalPrice = items.reduce((sum, item) => {
-        const price = parseFloat(item.price.replace('$', ''));
-        return sum + (price * item.quantity);
+        return sum + (item.price * item.quantity);
     }, 0);
 
     return (

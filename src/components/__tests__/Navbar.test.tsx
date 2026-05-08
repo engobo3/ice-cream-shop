@@ -1,8 +1,7 @@
-import React from 'react';
 import { render, screen, cleanup } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import Navbar from '../Navbar';
-import { describe, it, expect, afterEach, vi, beforeEach } from 'vitest';
+import { vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import * as CartContext from '../../context/CartContext';
 import * as AuthContext from '../../context/AuthContext';
@@ -39,8 +38,12 @@ describe('Navbar', () => {
         });
         mockUseUser.mockReturnValue({
             userProfile: null,
-            loading: false,
-            updateProfile: vi.fn()
+            loadingProfile: false,
+            addPoints: vi.fn(),
+            redeemPoints: vi.fn(),
+            clockInOut: vi.fn(),
+            startLunch: vi.fn(),
+            endLunch: vi.fn()
         });
     });
 
@@ -50,15 +53,16 @@ describe('Navbar', () => {
                 <Navbar />
             </MemoryRouter>
         );
-        expect(screen.getByText(/SCOOPS/i)).toBeInTheDocument();
-        expect(screen.getByText('Accueil')).toBeInTheDocument();
-        expect(screen.getByText('Menu')).toBeInTheDocument();
-        expect(screen.getByText('À Propos')).toBeInTheDocument();
-        expect(screen.getByText('Panier')).toBeInTheDocument();
-        expect(screen.getByText('Connexion')).toBeInTheDocument();
+        expect(screen.getByText('KINSHASA')).toBeInTheDocument();
+        // Desktop + mobile both render Menu, Notre Histoire, Fidélité
+        expect(screen.getAllByText('Menu')).toHaveLength(2);
+        expect(screen.getAllByText('Notre Histoire')).toHaveLength(2);
+        expect(screen.getAllByText('Fidélité')).toHaveLength(2);
+        // Logged-out: Connexion appears in desktop + mobile
+        expect(screen.getAllByText('Connexion')).toHaveLength(2);
     });
 
-    it('displays logged in user information', () => {
+    it('displays logged in user controls', () => {
         mockUseAuth.mockReturnValue({
             currentUser: { email: 'test@example.com' } as any,
             loading: false,
@@ -71,8 +75,10 @@ describe('Navbar', () => {
                 <Navbar />
             </MemoryRouter>
         );
-        expect(screen.getByText('test')).toBeInTheDocument(); // split @
-        expect(screen.getByText('Déconnexion')).toBeInTheDocument();
+        // Déconnexion appears in desktop + mobile
+        const logoutButtons = screen.getAllByText('Déconnexion');
+        expect(logoutButtons.length).toBeGreaterThanOrEqual(1);
+        // Connexion should not appear when logged in
         expect(screen.queryByText('Connexion')).not.toBeInTheDocument();
     });
 
@@ -86,15 +92,19 @@ describe('Navbar', () => {
         });
         mockUseUser.mockReturnValue({
             userProfile: { points: 100 } as any,
-            loading: false,
-            updateProfile: vi.fn()
+            loadingProfile: false,
+            addPoints: vi.fn(),
+            redeemPoints: vi.fn(),
+            clockInOut: vi.fn(),
+            startLunch: vi.fn(),
+            endLunch: vi.fn()
         });
         render(
             <MemoryRouter>
                 <Navbar />
             </MemoryRouter>
         );
-        expect(screen.getByText('⭐ 100 pts')).toBeInTheDocument();
+        expect(screen.getByText(/★\s*100/)).toBeInTheDocument();
     });
 
     it('displays cart item count', () => {
@@ -112,7 +122,9 @@ describe('Navbar', () => {
                 <Navbar />
             </MemoryRouter>
         );
-        expect(screen.getByText('5')).toBeInTheDocument();
+        // Cart count appears in both desktop and mobile nav
+        const counts = screen.getAllByText('5');
+        expect(counts.length).toBeGreaterThanOrEqual(1);
     });
 
     it('calls logout when button clicked', async () => {
@@ -130,7 +142,9 @@ describe('Navbar', () => {
                 <Navbar />
             </MemoryRouter>
         );
-        await user.click(screen.getByText('Déconnexion'));
+        // Click the first (desktop) Déconnexion button
+        const logoutButtons = screen.getAllByText('Déconnexion');
+        await user.click(logoutButtons[0]);
         expect(logoutMock).toHaveBeenCalled();
     });
 });

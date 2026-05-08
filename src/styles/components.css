@@ -1,0 +1,48 @@
+/* Component Styles */
+.clock-button {
+    color: white;
+    font-size: 0.9rem;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    border: none;
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
+    cursor: pointer;
+    padding: 0.5rem 1rem;
+    border-radius: 5px;
+}
+
+.clock-button.clocked-in {
+    background-color: #dc3545;
+}
+
+.clock-button.clocked-out {
+    background-color: #28a745;
+}
+
+.clock-button.lunch-start {
+    background-color: #fd7e14;
+}
+
+.clock-button.on-lunch {
+    background-color: #fd7e14;
+    animation: pulse-lunch 2s infinite;
+}
+
+@keyframes pulse-lunch {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.7; }
+}
+
+/* Store Management Styles */
+.store-details-card {
+    margin-top: 2rem;
+    padding: 1rem;
+    background-color: #f8f9fa;
+    border-radius: 8px;
+}
+
+.status-open {
+    color: green;
+    font-weight: bold;
+}

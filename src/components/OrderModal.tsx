@@ -2,13 +2,13 @@ import React, { useState } from 'react';
 import { useCart } from '../context/CartContext';
 
 interface OrderModalProps {
-    flavor: { id: string; name: string; price: string; image: string } | null;
+    flavor: { id: string; name: string; price: number; image: string } | null;
     onClose: () => void;
 }
 
 const OrderModal: React.FC<OrderModalProps> = ({ flavor, onClose }) => {
     const { addToCart } = useCart();
-    const [type, setType] = useState<'cornet' | 'pot'>('cornet');
+    const [type, setType] = useState<'cornet' | 'pot' | 'sachet'>('cornet');
     const [quantity, setQuantity] = useState(1);
     const [success, setSuccess] = useState(false);
 
@@ -20,7 +20,7 @@ const OrderModal: React.FC<OrderModalProps> = ({ flavor, onClose }) => {
         addToCart({
             flavorId: flavor.id,
             name: flavor.name,
-            price: flavor.price,
+            price: flavor.price, // Already number (cents)
             type,
             quantity,
             image: flavor.image
@@ -101,6 +101,20 @@ const OrderModal: React.FC<OrderModalProps> = ({ flavor, onClose }) => {
                                         }}
                                     >
                                         🥣 Pot
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => setType('sachet')}
+                                        style={{
+                                            flex: 1,
+                                            padding: '1rem',
+                                            borderRadius: '10px',
+                                            border: type === 'sachet' ? '2px solid var(--color-primary)' : '1px solid #ddd',
+                                            backgroundColor: type === 'sachet' ? '#FFF5F5' : 'white',
+                                            fontWeight: 600
+                                        }}
+                                    >
+                                        🧊 Sachet
                                     </button>
                                 </div>
                             </div>

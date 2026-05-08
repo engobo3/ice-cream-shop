@@ -1,103 +1,176 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { useCart } from '../context/CartContext';
-
 import { useAuth } from '../context/AuthContext';
 import { useUser } from '../context/UserContext';
-
 
 const Navbar: React.FC = () => {
     const { totalItems } = useCart();
     const { currentUser, logout } = useAuth();
     const { userProfile } = useUser();
+    const [isMobileMenuOpen, setIsMobileMenuOpen] = React.useState(false);
 
-    const userLinks = currentUser ? (
-        <div style={{ display: 'flex', gap: '1rem', alignItems: 'center' }}>
+    const leftLinks = (
+        <div className="desktop-only" style={{ display: 'flex', gap: '1.5rem', marginLeft: '2rem', fontWeight: 800, fontSize: '0.9rem', letterSpacing: '1px', textTransform: 'uppercase' }}>
+            <Link to="/menu" style={{ color: 'var(--color-black)' }}>Menu</Link>
+            <Link to="/" style={{ color: 'var(--color-black)' }}>Fidélité</Link>
+            <Link to="/about" style={{ color: 'var(--color-black)' }}>Notre Histoire</Link>
+        </div>
+    );
+
+    const rightActions = currentUser ? (
+        <div className="desktop-only" style={{ display: 'flex', alignItems: 'center', gap: '1.5rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <span style={{ fontSize: '1.2rem' }}>📍</span>
+                <span style={{ fontWeight: 600, fontSize: '0.9rem' }}>Nos Points de Vente</span>
+            </div>
+
             {userProfile && (
                 <span style={{
-                    backgroundColor: 'var(--color-secondary)',
-                    padding: '0.2rem 0.6rem',
-                    borderRadius: '12px',
-                    fontSize: '0.8rem',
-                    fontWeight: 'bold',
-                    color: 'var(--color-dark)'
+                    color: 'var(--color-primary)',
+                    fontWeight: 700
                 }}>
-                    ⭐ {userProfile.points} pts
+                    ★ {userProfile.points}
                 </span>
             )}
-            <span style={{ fontSize: '0.9rem', color: 'var(--color-primary)', fontWeight: 600 }}>
-                {currentUser.email?.split('@')[0]}
-            </span>
+
             <button
                 onClick={logout}
-                style={{
-                    background: 'none',
-                    border: 'none',
-                    cursor: 'pointer',
-                    fontWeight: 600,
-                    color: 'var(--color-text)',
-                    fontSize: '1rem',
-                    padding: 0
-                }}
+                className="btn btn-outline"
+                style={{ fontSize: '0.9rem' }}
             >
                 Déconnexion
             </button>
+
+            <Link to="/cart" className="btn btn-primary" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                🛒 {totalItems > 0 && totalItems}
+            </Link>
         </div>
     ) : (
-        <Link to="/login" style={{ fontWeight: 600, color: 'var(--color-dark)' }}>Connexion</Link>
+        <div className="desktop-only" style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginRight: '1rem' }}>
+                <span style={{ fontSize: '1.2rem' }}>📍</span>
+                <span style={{ fontWeight: 600, fontSize: '0.9rem' }}>Nos Points de Vente</span>
+            </div>
+            <Link to="/login" className="btn btn-outline">Connexion</Link>
+            <Link to="/signup" className="btn btn-primary">S'inscrire</Link>
+            <Link to="/cart" style={{ marginLeft: '1rem' }}>
+                🛒
+                {totalItems > 0 && (
+                    <span style={{
+                        marginLeft: '5px',
+                        fontWeight: 'bold',
+                        color: 'var(--color-primary)'
+                    }}>
+                        {totalItems}
+                    </span>
+                )}
+            </Link>
+        </div>
+    );
+
+    // Mobile Menu
+    const mobileMenu = (
+        <div className={`mobile-only ${isMobileMenuOpen ? 'open' : ''}`} style={{
+            position: 'absolute',
+            top: '80px', // Below navbar
+            left: 0,
+            right: 0,
+            backgroundColor: 'white',
+            padding: '2rem',
+            boxShadow: '0 4px 6px -1px rgba(0,0,0,0.1)',
+            display: isMobileMenuOpen ? 'flex' : 'none',
+            flexDirection: 'column',
+            gap: '1.5rem',
+            zIndex: 999
+        }}>
+            <Link to="/menu" onClick={() => setIsMobileMenuOpen(false)} style={{ fontSize: '1.2rem', fontWeight: 600 }}>Menu</Link>
+            <Link to="/" onClick={() => setIsMobileMenuOpen(false)} style={{ fontSize: '1.2rem', fontWeight: 600 }}>Fidélité</Link>
+            <Link to="/about" onClick={() => setIsMobileMenuOpen(false)} style={{ fontSize: '1.2rem', fontWeight: 600 }}>Notre Histoire</Link>
+            <hr style={{ border: 'none', borderTop: '1px solid #eee' }} />
+
+            {currentUser ? (
+                <>
+
+                    <button onClick={() => { logout(); setIsMobileMenuOpen(false); }} style={{ textAlign: 'left', fontSize: '1rem' }}>Déconnexion</button>
+                </>
+            ) : (
+                <div style={{ display: 'flex', gap: '1rem', marginTop: '1rem' }}>
+                    <Link to="/login" className="btn btn-outline" onClick={() => setIsMobileMenuOpen(false)}>Connexion</Link>
+                    <Link to="/signup" className="btn btn-primary" onClick={() => setIsMobileMenuOpen(false)}>S'inscrire</Link>
+                </div>
+            )}
+        </div>
     );
 
     return (
         <nav style={{
-            padding: '1.5rem 0',
-            backgroundColor: 'rgba(255,255,255,0.95)',
+            height: '80px', // Slightly shorter than desktop sometimes, keeping simple
+            backgroundColor: 'var(--color-white)',
+            boxShadow: '0 4px 6px -1px rgba(0,0,0,0.1)',
             position: 'sticky',
             top: 0,
             zIndex: 1000,
-            backdropFilter: 'blur(10px)',
-            borderBottom: '1px solid var(--color-light)'
+            display: 'flex',
+            alignItems: 'center'
         }}>
             <div className="container" style={{
                 display: 'flex',
                 justifyContent: 'space-between',
-                alignItems: 'center'
+                alignItems: 'center',
+                width: '100%'
             }}>
-                <Link to="/" style={{
-                    fontSize: '1.5rem',
-                    fontWeight: '800',
-                    fontFamily: 'var(--font-heading)',
-                    color: 'var(--color-primary)',
-                    letterSpacing: '-0.5px'
-                }}>
-                    🍦 SCOOPS
-                </Link>
-
-                <div style={{ display: 'flex', gap: '1rem', alignItems: 'center', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-                    <Link to="/" style={{ fontWeight: 600, color: 'var(--color-dark)' }}>Accueil</Link>
-                    <Link to="/menu" style={{ fontWeight: 600, color: 'var(--color-dark)' }}>Menu</Link>
-                    <Link to="/about" style={{ fontWeight: 600, color: 'var(--color-dark)' }}>À Propos</Link>
-                    {userLinks}
-                    <Link to="/cart" className="btn btn-primary" style={{ position: 'relative', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                        <span>🛒</span>
-                        <span>Panier</span>
-                        {totalItems > 0 && (
-                            <span style={{
-                                backgroundColor: 'white',
-                                color: 'var(--color-primary)',
-                                borderRadius: '50%',
-                                padding: '0.2rem 0.5rem',
-                                fontSize: '0.8rem',
-                                fontWeight: 'bold',
-                                lineHeight: 1
-                            }}>
-                                {totalItems}
-                            </span>
-                        )}
+                <div style={{ display: 'flex', alignItems: 'center' }}>
+                    {/* Logo Area */}
+                    <Link to="/" style={{ marginRight: '1rem', display: 'flex', alignItems: 'center', textDecoration: 'none' }}>
+                        <div style={{
+                            width: '40px',
+                            height: '40px',
+                            borderRadius: '50%',
+                            backgroundColor: 'var(--color-primary)',
+                            color: 'white',
+                            display: 'flex',
+                            justifyContent: 'center',
+                            alignItems: 'center',
+                            fontWeight: 'bold',
+                            fontSize: '1.2rem'
+                        }}>
+                            S
+                        </div>
+                        <span style={{
+                            marginLeft: '0.5rem',
+                            fontSize: '0.7rem',
+                            color: 'var(--color-primary)',
+                            fontWeight: 'bold',
+                            letterSpacing: '1px'
+                        }}>KINSHASA</span>
                     </Link>
+                    {leftLinks}
+                </div>
+
+                <div>
+                    {rightActions}
+
+                    {/* Mobile Controls */}
+                    <div className="mobile-only" style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+                        <Link to="/cart" style={{ display: 'flex', alignItems: 'center' }}>
+                            🛒 {totalItems > 0 && <span style={{ marginLeft: '5px', color: 'var(--color-primary)', fontWeight: 'bold' }}>{totalItems}</span>}
+                        </Link>
+                        <button
+                            onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
+                            style={{ fontSize: '1.5rem', padding: '0.5rem' }}
+                        >
+                            {isMobileMenuOpen ? '✕' : '☰'}
+                        </button>
+                    </div>
                 </div>
             </div>
+            {mobileMenu}
         </nav>
     );
 };
 
+
+
 export default Navbar;
+
