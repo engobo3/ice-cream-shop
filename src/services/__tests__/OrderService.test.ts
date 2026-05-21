@@ -81,6 +81,66 @@ describe('OrderService', () => {
         });
     });
 
+    describe('stage transitions', () => {
+        it('markPreparing writes PREPARING + preparingAt', async () => {
+            mockUpdateDoc.mockResolvedValueOnce(undefined);
+            await OrderService.markPreparing('order-1');
+            expect(mockUpdateDoc).toHaveBeenCalledWith(
+                expect.anything(),
+                expect.objectContaining({ status: 'PREPARING' }),
+            );
+            const payload = mockUpdateDoc.mock.calls[0][1];
+            expect(payload).toHaveProperty('preparingAt');
+        });
+
+        it('markReady writes READY_FOR_PICKUP + readyAt', async () => {
+            mockUpdateDoc.mockResolvedValueOnce(undefined);
+            await OrderService.markReady('order-2');
+            expect(mockUpdateDoc).toHaveBeenCalledWith(
+                expect.anything(),
+                expect.objectContaining({ status: 'READY_FOR_PICKUP' }),
+            );
+            expect(mockUpdateDoc.mock.calls[0][1]).toHaveProperty('readyAt');
+        });
+
+        it('markCompleted writes COMPLETED + completedAt', async () => {
+            mockUpdateDoc.mockResolvedValueOnce(undefined);
+            await OrderService.markCompleted('order-3');
+            expect(mockUpdateDoc).toHaveBeenCalledWith(
+                expect.anything(),
+                expect.objectContaining({ status: 'COMPLETED' }),
+            );
+            expect(mockUpdateDoc.mock.calls[0][1]).toHaveProperty('completedAt');
+        });
+
+        it('cancelOrder writes CANCELLED + cancelledAt without reason', async () => {
+            mockUpdateDoc.mockResolvedValueOnce(undefined);
+            await OrderService.cancelOrder('order-4');
+            const payload = mockUpdateDoc.mock.calls[0][1];
+            expect(payload).toMatchObject({ status: 'CANCELLED' });
+            expect(payload).toHaveProperty('cancelledAt');
+            expect(payload).not.toHaveProperty('cancelReason');
+        });
+
+        it('cancelOrder includes cancelReason when provided', async () => {
+            mockUpdateDoc.mockResolvedValueOnce(undefined);
+            await OrderService.cancelOrder('order-5', 'Out of stock');
+            const payload = mockUpdateDoc.mock.calls[0][1];
+            expect(payload.cancelReason).toBe('Out of stock');
+        });
+    });
+
+    describe('subscribeUserOrders', () => {
+        it('calls onSnapshot and returns unsubscribe', () => {
+            const unsub = vi.fn();
+            mockOnSnapshot.mockReturnValueOnce(unsub);
+
+            const result = OrderService.subscribeUserOrders('user-1', () => {});
+            expect(mockOnSnapshot).toHaveBeenCalledOnce();
+            expect(result).toBe(unsub);
+        });
+    });
+
     describe('generateOrderNumber', () => {
         it('returns 1 when no orders exist today', async () => {
             mockGetDocs.mockResolvedValueOnce(createMockQuerySnapshot([]));

@@ -14,6 +14,7 @@ import ManagerLayout from './layouts/ManagerLayout';
 import AdminLayout from './layouts/AdminLayout';
 import ProtectedRoute from './components/ProtectedRoute';
 import DevTools from './components/DevTools';
+import IdleLogoutSentinel from './components/IdleLogoutSentinel';
 
 // ─── Lazy page bundles (one chunk per role group) ────────────────────────────
 // Customer / public
@@ -25,6 +26,8 @@ const Login          = lazy(() => import('./pages/Login'));
 const Signup         = lazy(() => import('./pages/Signup'));
 const Register       = lazy(() => import('./pages/Register'));
 const PaymentSuccess = lazy(() => import('./pages/PaymentSuccess'));
+const MyOrders       = lazy(() => import('./pages/MyOrders'));
+const OrderDetails   = lazy(() => import('./pages/OrderDetails'));
 
 // Shared employee / manager
 const POS            = lazy(() => import('./pages/POS'));
@@ -67,6 +70,7 @@ const App: React.FC = () => {
                 <DevTools />
                 <Toaster />
                 <Router>
+                  <IdleLogoutSentinel />
                   <Routes>
                     {/* Public / Customer Routes */}
                     <Route element={<CustomerLayout />}>
@@ -78,6 +82,8 @@ const App: React.FC = () => {
                       <Route path="/signup" element={<Suspense fallback={<PageSpinner />}><Signup /></Suspense>} />
                       <Route path="/register" element={<Suspense fallback={<PageSpinner />}><Register /></Suspense>} />
                       <Route path="/payment-success" element={<Suspense fallback={<PageSpinner />}><PaymentSuccess /></Suspense>} />
+                      <Route path="/orders" element={<Suspense fallback={<PageSpinner />}><MyOrders /></Suspense>} />
+                      <Route path="/orders/:id" element={<Suspense fallback={<PageSpinner />}><OrderDetails /></Suspense>} />
                     </Route>
 
                     {/* Employee Routes */}

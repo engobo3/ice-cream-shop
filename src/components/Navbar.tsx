@@ -20,10 +20,9 @@ const Navbar: React.FC = () => {
 
     const rightActions = currentUser ? (
         <div className="desktop-only" style={{ display: 'flex', alignItems: 'center', gap: '1.5rem' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                <span style={{ fontSize: '1.2rem' }}>📍</span>
-                <span style={{ fontWeight: 600, fontSize: '0.9rem' }}>Nos Points de Vente</span>
-            </div>
+            <Link to="/orders" style={{ color: 'var(--color-black)', fontWeight: 600, fontSize: '0.9rem' }}>
+                Mes commandes
+            </Link>
 
             {userProfile && (
                 <span style={{
@@ -91,7 +90,7 @@ const Navbar: React.FC = () => {
 
             {currentUser ? (
                 <>
-
+                    <Link to="/orders" onClick={() => setIsMobileMenuOpen(false)} style={{ fontSize: '1.2rem', fontWeight: 600 }}>Mes commandes</Link>
                     <button onClick={() => { logout(); setIsMobileMenuOpen(false); }} style={{ textAlign: 'left', fontSize: '1rem' }}>Déconnexion</button>
                 </>
             ) : (

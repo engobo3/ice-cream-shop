@@ -14,7 +14,7 @@ service cloud.firestore {
     // Cloud Function writes (admin SDK) bypass these rules entirely.
     // Once VITE_USE_CLOUD_ORDER_FN is fully cut over and the client-side
     // paths are removed, tighten create to require auth and a valid source.
-    match /orders/{document=**} {
+    match /orders/{orderId} {
       allow create: if
         request.resource.data.items is list &&
         request.resource.data.items.size() > 0 &&
@@ -22,7 +22,32 @@ service cloud.firestore {
         request.resource.data.totalPrice >= 0 &&
         request.resource.data.status in ['PENDING_PAYMENT', 'PAID'] &&
         request.resource.data.source in ['pos', 'web'];
+
       allow read: if request.auth != null;
+
+      // Updates: two paths.
+      //   1. Staff (employee/manager/admin) can advance status through the
+      //      kitchen pipeline. They cannot edit items or totalPrice.
+      //   2. The order owner can cancel their own order, but only while it
+      //      is still PENDING_PAYMENT or PAID (before the kitchen starts).
+      allow update: if request.auth != null && (
+        // Staff: kitchen workflow
+        (
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['employee', 'manager', 'admin']
+          && request.resource.data.items == resource.data.items
+          && request.resource.data.totalPrice == resource.data.totalPrice
+          && request.resource.data.status in ['PAID', 'PREPARING', 'READY_FOR_PICKUP', 'COMPLETED', 'CANCELLED', 'FULFILLED']
+        )
+        ||
+        // Customer: cancel own order
+        (
+          resource.data.userId == request.auth.uid
+          && resource.data.status in ['PENDING_PAYMENT', 'PAID']
+          && request.resource.data.status == 'CANCELLED'
+          && request.resource.data.items == resource.data.items
+          && request.resource.data.totalPrice == resource.data.totalPrice
+        )
+      );
     }
 
     // Inventory & Warehouse Management

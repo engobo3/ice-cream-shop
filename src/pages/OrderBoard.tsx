@@ -30,12 +30,19 @@ const OrderBoard: React.FC = () => {
     }, []);
 
     const now = Date.now();
-    const preparing = orders.filter(o => (o.status as string) === 'PAID' || (o.status as string) === 'completed');
-    // Show fulfilled orders for 5 minutes only
+    // "En préparation" lane: paid (queued), actively preparing, plus legacy
+    // lowercase 'completed' written by very old code.
+    const preparing = orders.filter(o => {
+        const s = o.status as string;
+        return s === 'PAID' || s === 'PREPARING' || s === 'completed';
+    });
+    // "Prêt!" lane: READY_FOR_PICKUP (new) or FULFILLED (legacy). Hide after
+    // 10 minutes so the board doesn't get cluttered with unclaimed orders.
     const ready = orders.filter(o => {
-        if (o.status !== 'FULFILLED') return false;
+        const s = o.status as string;
+        if (s !== 'READY_FOR_PICKUP' && s !== 'FULFILLED') return false;
         const ts = getTimestamp(o);
-        return (now - ts.getTime()) < 10 * 60 * 1000; // 10 min window for fulfilled
+        return (now - ts.getTime()) < 10 * 60 * 1000;
     });
 
     return (

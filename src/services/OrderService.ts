@@ -116,8 +116,13 @@ export const OrderService = {
                 }
 
                 const orderRef = doc(collection(db, 'orders'));
+                // Stamp the matching stage timestamp at write time so the customer
+                // order detail timeline can render "Commande reçue à 14:32" without
+                // a follow-up update.
+                const stamps = orderData.status === 'PAID' ? { paidAt: serverTimestamp() } : {};
                 transaction.set(orderRef, {
                     ...orderData,
+                    ...stamps,
                     totalCost,
                     timestamp: serverTimestamp(),
                 });
@@ -185,6 +190,76 @@ export const OrderService = {
 
     async updateStatus(orderId: string, newStatus: string): Promise<void> {
         await updateDoc(doc(db, 'orders', orderId), { status: newStatus });
+    },
+
+    /**
+     * Stage transition helpers. Each one updates the status and stamps the
+     * corresponding timestamp atomically. Use these instead of `updateStatus`
+     * for the customer-visible pipeline so the order detail timeline can show
+     * "Préparé à 14:32" etc.
+     */
+    async markPreparing(orderId: string): Promise<void> {
+        await updateDoc(doc(db, 'orders', orderId), {
+            status: 'PREPARING',
+            preparingAt: serverTimestamp(),
+        });
+    },
+
+    async markReady(orderId: string): Promise<void> {
+        await updateDoc(doc(db, 'orders', orderId), {
+            status: 'READY_FOR_PICKUP',
+            readyAt: serverTimestamp(),
+        });
+    },
+
+    async markCompleted(orderId: string): Promise<void> {
+        await updateDoc(doc(db, 'orders', orderId), {
+            status: 'COMPLETED',
+            completedAt: serverTimestamp(),
+        });
+    },
+
+    /**
+     * Customer-initiated cancel. Only allowed by Firestore rules while the
+     * order is still PENDING_PAYMENT or PAID — once the kitchen starts
+     * preparing it (PREPARING+) the rule rejects the write and the UI should
+     * hide the button.
+     *
+     * Note: this does NOT restock inventory or refund redeemed points. A
+     * follow-up Cloud Function should handle that side-effect atomically.
+     * For PENDING_PAYMENT orders no inventory has been deducted yet, so
+     * cancelling them is safe today.
+     */
+    async cancelOrder(orderId: string, reason?: string): Promise<void> {
+        const payload: Record<string, unknown> = {
+            status: 'CANCELLED',
+            cancelledAt: serverTimestamp(),
+        };
+        if (reason) payload.cancelReason = reason;
+        await updateDoc(doc(db, 'orders', orderId), payload);
+    },
+
+    /**
+     * Live subscription to one user's orders, newest first. Used by the
+     * customer "Mes commandes" page.
+     *
+     * Requires a Firestore composite index on (userId asc, timestamp desc).
+     * If the index is missing, Firebase logs a console error with a one-click
+     * link to auto-create it.
+     */
+    subscribeUserOrders(
+        userId: string,
+        callback: (orders: Array<Order & { id: string }>) => void,
+    ): Unsubscribe {
+        const q = query(
+            collection(db, 'orders'),
+            where('userId', '==', userId),
+            orderBy('timestamp', 'desc'),
+        );
+        return onSnapshot(q, (snap) => {
+            const orders = snap.docs.map(d => ({ ...d.data(), id: d.id }) as Order & { id: string });
+            callback(orders);
+        });
     },
 
     async generateOrderNumber(): Promise<number> {

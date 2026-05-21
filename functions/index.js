@@ -183,6 +183,7 @@ exports.createPosOrder = functions.https.onCall(async (data, context) => {
             source: 'pos',
             userId: uid,
             timestamp: admin.firestore.FieldValue.serverTimestamp(),
+            paidAt: admin.firestore.FieldValue.serverTimestamp(),
         });
 
         return { orderId: orderRef.id, orderNumber, totalPrice, totalCost };

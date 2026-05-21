@@ -303,7 +303,7 @@ A few conventions specific to this codebase. Following them saves review cycles.
 
 ---
 
-## 13. Order paths — client transaction vs. Cloud Function
+## 12. Order paths — client transaction vs. Cloud Function
 
 There are two order entry points (POS sales and customer web orders), each with two implementations selectable by the same env flag.
 
@@ -346,15 +346,7 @@ Order migrations touch real money. A feature flag gives us a rollback that doesn
 
 ---
 
-## 12. Where to ask questions
-
-- Project memory and conventions: `MEMORY.md` (in the Claude project directory)
-- Architecture decisions you find unclear: open a discussion or annotate this file
-- Firebase project: `ice-cream-shop-7ebac`
-
----
-
-## 14. Code splitting — how the bundle is loaded
+## 13. Code splitting — how the bundle is loaded
 
 Every page in [src/App.tsx](src/App.tsx) is imported with `React.lazy()`, which means Vite emits each page as its own file that is only downloaded when the user navigates to it. A small `<Suspense fallback={<PageSpinner />}>` wrapper around each route shows a spinner while the chunk loads.
 
@@ -373,4 +365,92 @@ Layouts, providers, and small shared components (ErrorBoundary, Toaster, etc.) s
 
 ---
 
-*Last updated: 2026-05-20. If something here drifts from the code, fix the doc in the same PR as the code change.*
+## 14. Order lifecycle — the status pipeline
+
+Orders move through a linear pipeline with one terminal branch:
+
+```
+PENDING_PAYMENT ─► PAID ─► PREPARING ─► READY_FOR_PICKUP ─► COMPLETED
+        └────────────┘
+               ▼
+           CANCELLED
+```
+
+Each transition stamps a timestamp on the order document:
+
+| Status            | Set by         | Timestamp field |
+|-------------------|----------------|-----------------|
+| `PENDING_PAYMENT` | Web cart       | (none — uses `timestamp`) |
+| `PAID`            | POS / payment callback | `paidAt` |
+| `PREPARING`       | Kitchen — "Démarrer" button | `preparingAt` |
+| `READY_FOR_PICKUP`| Kitchen — "Prêt!" button | `readyAt` |
+| `COMPLETED`       | Kitchen — "Récupéré" button | `completedAt` |
+| `CANCELLED`       | Customer self-serve OR staff | `cancelledAt` (+ optional `cancelReason`) |
+
+> **Legacy note:** Orders written before this pipeline existed use the old `FULFILLED` status. The UI treats `FULFILLED === READY_FOR_PICKUP` everywhere (filters, badges, timeline). Don't write `FULFILLED` from new code — use `READY_FOR_PICKUP`.
+
+### Who can change status?
+
+Encoded in [firestore.rules](firestore.rules):
+
+- **Staff (employee/manager/admin)** — can advance any order through any status, but cannot edit `items` or `totalPrice`.
+- **Customers** — can cancel their own order only while it's still `PENDING_PAYMENT` or `PAID`. Once the kitchen starts preparing, the rule rejects the write.
+
+### Service helpers
+
+[OrderService](src/services/OrderService.ts) exposes one helper per transition:
+
+```ts
+OrderService.markPreparing(orderId);   // PAID → PREPARING + preparingAt
+OrderService.markReady(orderId);       // PREPARING → READY_FOR_PICKUP + readyAt
+OrderService.markCompleted(orderId);   // READY_FOR_PICKUP → COMPLETED + completedAt
+OrderService.cancelOrder(orderId, reason?); // → CANCELLED + cancelledAt
+```
+
+Don't write `updateStatus(id, 'PREPARING')` directly — the helpers also stamp the matching timestamp so the customer timeline renders correctly.
+
+---
+
+## 15. Customer order tracking — "Mes commandes"
+
+Two routes, both under the customer layout:
+
+- **`/orders`** ([MyOrders.tsx](src/pages/MyOrders.tsx)) — live list of the signed-in user's orders, newest first, with a status chip per order. Uses `OrderService.subscribeUserOrders(uid, ...)`.
+- **`/orders/:id`** ([OrderDetails.tsx](src/pages/OrderDetails.tsx)) — detail page with a 4-stage timeline (Commande reçue → En préparation → Prête → Récupérée), each ticked off as the kitchen advances the order. Includes:
+  - **Annuler la commande** button — only shown while the order is cancellable per the rules above.
+  - **Recommander** button — clones the order's items into the cart and navigates to `/cart`.
+
+The subscribe-and-render pattern means the customer sees the status change live as the kitchen clicks "Démarrer" / "Prêt!" / "Récupéré".
+
+> **Firestore index:** `subscribeUserOrders` requires a composite index on `(userId asc, timestamp desc)`. The first time you load `/orders` on a fresh project, Firebase will log a console error with a one-click link to create it.
+
+---
+
+## 16. Idle auto-logout
+
+Mounted once in App.tsx via [IdleLogoutSentinel](src/components/IdleLogoutSentinel.tsx), which wraps the [useIdleLogout](src/hooks/useIdleLogout.ts) hook.
+
+| Role     | Idle threshold |
+|----------|----------------|
+| Customer | 30 minutes     |
+| Employee | 60 minutes     |
+| Manager  | 60 minutes     |
+| Admin    | 60 minutes     |
+
+When the user is idle past the threshold, a toast warns them: *"Déconnexion automatique dans 60 secondes — bougez la souris pour rester connecté."* Any mouse/keyboard/touch/scroll event resets both timers. If 60 seconds elapse without input, the hook calls `logout()` and navigates to `/login`.
+
+The hook is a no-op while signed out. Staff thresholds are longer because a cashier may step away from the POS mid-shift; customers logging out faster is a security tradeoff worth making.
+
+If you ever need to tune these numbers, edit `IDLE_MINUTES_BY_ROLE` in [useIdleLogout.ts](src/hooks/useIdleLogout.ts). For per-environment tuning, promote them to env vars.
+
+---
+
+## 17. Where to ask questions
+
+- Project memory and conventions: `MEMORY.md` (in the Claude project directory)
+- Architecture decisions you find unclear: open a discussion or annotate this file
+- Firebase project: `ice-cream-shop-7ebac`
+
+---
+
+*Last updated: 2026-05-21. If something here drifts from the code, fix the doc in the same PR as the code change.*

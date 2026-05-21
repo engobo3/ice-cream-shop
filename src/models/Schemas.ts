@@ -2,7 +2,28 @@ import { z } from 'zod';
 
 // --- ENUMS ---
 export const PAYMENT_METHOD = z.enum(['cash', 'card', 'mobile_money']);
-export const ORDER_STATUS = z.enum(['PENDING_PAYMENT', 'PAID', 'FULFILLED', 'CANCELLED']);
+/**
+ * Order lifecycle. Stages are linear except for CANCELLED, which is a terminal
+ * branch reachable from PENDING_PAYMENT or PAID only.
+ *
+ *   PENDING_PAYMENT ─► PAID ─► PREPARING ─► READY_FOR_PICKUP ─► COMPLETED
+ *           └────────────┘
+ *                  ▼
+ *              CANCELLED
+ *
+ * `FULFILLED` is the legacy "ready" value kept here only for backward
+ * compatibility with orders written before the pipeline was expanded — new
+ * code should treat it as equivalent to READY_FOR_PICKUP. Do not write it.
+ */
+export const ORDER_STATUS = z.enum([
+    'PENDING_PAYMENT',
+    'PAID',
+    'PREPARING',
+    'READY_FOR_PICKUP',
+    'COMPLETED',
+    'CANCELLED',
+    'FULFILLED', // legacy — same UI bucket as READY_FOR_PICKUP
+]);
 export const FLAVOR_TYPE = z.enum(['cornet', 'pot', 'sachet']);
 export const USER_TIER = z.enum(['Bronze', 'Silver', 'Gold']);
 export const EXPENSE_TYPE = z.enum(['Loyer', 'Electricité', 'Salaire', 'Equipement', 'Autre']);
@@ -98,6 +119,14 @@ export const OrderSchema = z.object({
     // Audit Trail
     timestamp: TimestampSchema,
     source: z.enum(['pos', 'web']).default('pos'),
+
+    // Per-stage timestamps (set when status transitions; null until then)
+    paidAt: TimestampSchema,
+    preparingAt: TimestampSchema,
+    readyAt: TimestampSchema,
+    completedAt: TimestampSchema,
+    cancelledAt: TimestampSchema,
+    cancelReason: z.string().optional(),
 
     // Payment Details
     paymentDetails: z.object({

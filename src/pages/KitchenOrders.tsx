@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { OrderService } from '../services/OrderService';
 import type { Order } from '../models/Schemas';
+import { useToast } from '../context/ToastContext';
 
 type OrderWithId = Order & { id: string };
 
@@ -36,6 +37,7 @@ export { formatTime, minutesAgo, cleanPhone, buildWhatsAppUrl };
 const KitchenOrders: React.FC = () => {
     const [orders, setOrders] = useState<OrderWithId[]>([]);
     const [loading, setLoading] = useState(true);
+    const toast = useToast();
 
     useEffect(() => {
         const unsub = OrderService.subscribeTodayOrders((todayOrders) => {
@@ -45,19 +47,40 @@ const KitchenOrders: React.FC = () => {
         return () => unsub();
     }, []);
 
-    const handleMarkReady = async (orderId: string) => {
+    const handleStartPreparing = async (orderId: string) => {
         try {
-            await OrderService.updateStatus(orderId, 'FULFILLED');
+            await OrderService.markPreparing(orderId);
         } catch (err) {
-            console.error('Error updating status:', err);
-            alert('Erreur lors de la mise a jour.');
+            console.error('Error starting preparation:', err);
+            toast.error('Erreur lors du démarrage de la préparation.');
         }
     };
 
+    const handleMarkReady = async (orderId: string) => {
+        try {
+            await OrderService.markReady(orderId);
+        } catch (err) {
+            console.error('Error marking ready:', err);
+            toast.error('Erreur lors de la mise à jour.');
+        }
+    };
+
+    const handleMarkPickedUp = async (orderId: string) => {
+        try {
+            await OrderService.markCompleted(orderId);
+        } catch (err) {
+            console.error('Error marking picked up:', err);
+            toast.error('Erreur lors de la mise à jour.');
+        }
+    };
+
+    // Bucketing — legacy `FULFILLED` and lowercase `completed` are folded into
+    // the appropriate new lanes so historic orders still appear correctly.
     const s = (o: OrderWithId) => o.status as string;
-    const preparing = orders.filter(o => s(o) === 'PAID' || s(o) === 'completed');
-    const ready = orders.filter(o => o.status === 'FULFILLED');
-    const other = orders.filter(o => s(o) !== 'PAID' && s(o) !== 'completed' && o.status !== 'FULFILLED');
+    const waiting   = orders.filter(o => s(o) === 'PAID');
+    const preparing = orders.filter(o => s(o) === 'PREPARING' || s(o) === 'completed');
+    const ready     = orders.filter(o => s(o) === 'READY_FOR_PICKUP' || s(o) === 'FULFILLED');
+    const other     = orders.filter(o => !['PAID', 'PREPARING', 'completed', 'READY_FOR_PICKUP', 'FULFILLED'].includes(s(o)));
 
     if (loading) return <div className="container section-padding">Chargement des commandes...</div>;
 
@@ -68,14 +91,35 @@ const KitchenOrders: React.FC = () => {
                 {orders.length} commande{orders.length !== 1 ? 's' : ''} aujourd'hui
             </p>
 
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(350px, 1fr))', gap: '1.5rem' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '1.5rem' }}>
+                {/* En attente Column */}
+                <div>
+                    <h2 style={{ fontSize: '1.2rem', marginBottom: '1rem', color: '#6c757d' }}>
+                        En attente ({waiting.length})
+                    </h2>
+                    {waiting.length === 0 ? (
+                        <div style={emptyStyle}>Aucune commande en attente.</div>
+                    ) : (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                            {waiting.map(order => (
+                                <OrderCard
+                                    key={order.id}
+                                    order={order}
+                                    onStartPreparing={() => handleStartPreparing(order.id)}
+                                    variant="waiting"
+                                />
+                            ))}
+                        </div>
+                    )}
+                </div>
+
                 {/* En Preparation Column */}
                 <div>
                     <h2 style={{ fontSize: '1.2rem', marginBottom: '1rem', color: '#fd7e14' }}>
-                        En Preparation ({preparing.length})
+                        En Préparation ({preparing.length})
                     </h2>
                     {preparing.length === 0 ? (
-                        <div style={emptyStyle}>Aucune commande en attente.</div>
+                        <div style={emptyStyle}>Aucune commande en préparation.</div>
                     ) : (
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
                             {preparing.map(order => (
@@ -93,16 +137,17 @@ const KitchenOrders: React.FC = () => {
                 {/* Pret Column */}
                 <div>
                     <h2 style={{ fontSize: '1.2rem', marginBottom: '1rem', color: '#28a745' }}>
-                        Pret! ({ready.length})
+                        Prêt! ({ready.length})
                     </h2>
                     {ready.length === 0 ? (
-                        <div style={emptyStyle}>Aucune commande prete.</div>
+                        <div style={emptyStyle}>Aucune commande prête.</div>
                     ) : (
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
                             {ready.map(order => (
                                 <OrderCard
                                     key={order.id}
                                     order={order}
+                                    onMarkPickedUp={() => handleMarkPickedUp(order.id)}
                                     variant="ready"
                                 />
                             ))}
@@ -132,13 +177,18 @@ const KitchenOrders: React.FC = () => {
 
 interface OrderCardProps {
     order: OrderWithId;
+    onStartPreparing?: () => void;
     onMarkReady?: () => void;
-    variant: 'preparing' | 'ready' | 'other';
+    onMarkPickedUp?: () => void;
+    variant: 'waiting' | 'preparing' | 'ready' | 'other';
 }
 
-const OrderCard: React.FC<OrderCardProps> = ({ order, onMarkReady, variant }) => {
+const OrderCard: React.FC<OrderCardProps> = ({ order, onStartPreparing, onMarkReady, onMarkPickedUp, variant }) => {
     const elapsed = minutesAgo(order.timestamp);
-    const borderColor = variant === 'preparing' ? '#fd7e14' : variant === 'ready' ? '#28a745' : '#6c757d';
+    const borderColor =
+        variant === 'waiting' ? '#6c757d' :
+        variant === 'preparing' ? '#fd7e14' :
+        variant === 'ready' ? '#28a745' : '#adb5bd';
     const items = order.items || [];
 
     return (
@@ -207,7 +257,21 @@ const OrderCard: React.FC<OrderCardProps> = ({ order, onMarkReady, variant }) =>
                         </a>
                     )}
 
-                    {/* Mark Ready button */}
+                    {/* Start Preparing button (waiting → preparing) */}
+                    {variant === 'waiting' && onStartPreparing && (
+                        <button
+                            onClick={onStartPreparing}
+                            style={{
+                                padding: '0.4rem 0.8rem', borderRadius: '6px',
+                                backgroundColor: '#fd7e14', color: 'white', border: 'none',
+                                fontSize: '0.8rem', fontWeight: 700, cursor: 'pointer',
+                            }}
+                        >
+                            Démarrer
+                        </button>
+                    )}
+
+                    {/* Mark Ready button (preparing → ready) */}
                     {variant === 'preparing' && onMarkReady && (
                         <button
                             onClick={onMarkReady}
@@ -217,7 +281,21 @@ const OrderCard: React.FC<OrderCardProps> = ({ order, onMarkReady, variant }) =>
                                 fontSize: '0.8rem', fontWeight: 700, cursor: 'pointer',
                             }}
                         >
-                            Pret!
+                            Prêt!
+                        </button>
+                    )}
+
+                    {/* Mark Picked Up button (ready → completed) */}
+                    {variant === 'ready' && onMarkPickedUp && (
+                        <button
+                            onClick={onMarkPickedUp}
+                            style={{
+                                padding: '0.4rem 0.8rem', borderRadius: '6px',
+                                backgroundColor: '#0d6efd', color: 'white', border: 'none',
+                                fontSize: '0.8rem', fontWeight: 700, cursor: 'pointer',
+                            }}
+                        >
+                            Récupéré
                         </button>
                     )}
                 </div>
