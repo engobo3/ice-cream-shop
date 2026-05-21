@@ -4,6 +4,7 @@ import { Html5QrcodeScanner } from 'html5-qrcode';
 import { useAuth } from '../context/AuthContext';
 import { InventoryService } from '../services/InventoryService';
 import { FlavorService } from '../services/FlavorService';
+import type { Flavor } from '../models/Schemas';
 
 const Warehouse: React.FC = () => {
     const { currentUser } = useAuth();
@@ -15,7 +16,7 @@ const Warehouse: React.FC = () => {
     const [stowItem, setStowItem] = useState(''); // flavorId
     const [stowItemName, setStowItemName] = useState('');
     const [stowQty, setStowQty] = useState('');
-    const [flavors, setFlavors] = useState<any[]>([]);
+    const [flavors, setFlavors] = useState<Flavor[]>([]);
 
     useEffect(() => {
         const fetchFlavors = async () => {

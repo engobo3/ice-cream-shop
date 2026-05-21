@@ -1,4 +1,6 @@
 import React, { useState } from 'react';
+import { doc, getDoc } from 'firebase/firestore';
+import { db, auth } from '../firebase';
 import { useAuth } from '../context/AuthContext';
 import { Link, useNavigate } from 'react-router-dom';
 
@@ -11,11 +13,6 @@ const Login: React.FC = () => {
 
     const handleRedirect = async (uid: string) => {
         try {
-            // Fetch user profile to get role
-            // We need to import db and doc/getDoc
-            const { doc, getDoc } = await import('firebase/firestore');
-            const { db } = await import('../firebase');
-
             const userDoc = await getDoc(doc(db, 'users', uid));
             if (userDoc.exists()) {
                 const userData = userDoc.data();
@@ -48,10 +45,6 @@ const Login: React.FC = () => {
         try {
             setError('');
             await login(email, password);
-            // Get current user after login (it should be set in AuthContext but we can't access it immediately synchronously if context updates)
-            // But login() waits for signInWithEmailAndPassword.
-            // We can get the user from auth.currentUser or wait.
-            const { auth } = await import('../firebase');
             if (auth.currentUser) {
                 await handleRedirect(auth.currentUser.uid);
             } else {
@@ -67,7 +60,6 @@ const Login: React.FC = () => {
         try {
             setError('');
             await login('demo@scoops.drc', 'password123');
-            const { auth } = await import('../firebase');
             if (auth.currentUser) {
                 await handleRedirect(auth.currentUser.uid);
             }

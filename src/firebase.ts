@@ -1,22 +1,29 @@
-// Import the functions you need from the SDKs you need
 import { initializeApp } from "firebase/app";
-// import { getAnalytics } from "firebase/analytics";
 import { getFirestore } from "firebase/firestore";
 import { getAuth } from "firebase/auth";
 import { getFunctions } from "firebase/functions";
 import { getStorage } from "firebase/storage";
 import { getAI, GoogleAIBackend } from "firebase/ai";
 
-// Your web app's Firebase configuration
-// For Firebase JS SDK v7.20.0 and later, measurementId is optional
+const requireEnv = (key: string): string => {
+  const value = import.meta.env[key];
+  if (!value) {
+    throw new Error(
+      `Missing required environment variable: ${key}. ` +
+      `Copy .env.example to .env.local and fill in the Firebase config.`
+    );
+  }
+  return value;
+};
+
 const firebaseConfig = {
-  apiKey: "AIzaSyAOAF-7cZg55QTafY8ouAvQ3_LbP-SPoRM",
-  authDomain: "ice-cream-shop-7ebac.firebaseapp.com",
-  projectId: "ice-cream-shop-7ebac",
-  storageBucket: "ice-cream-shop-7ebac.firebasestorage.app",
-  messagingSenderId: "1053638969536",
-  appId: "1:1053638969536:web:22f489825b3e32c20fc525",
-  measurementId: "G-BSMYBG4ER0"
+  apiKey: requireEnv('VITE_FIREBASE_API_KEY'),
+  authDomain: requireEnv('VITE_FIREBASE_AUTH_DOMAIN'),
+  projectId: requireEnv('VITE_FIREBASE_PROJECT_ID'),
+  storageBucket: requireEnv('VITE_FIREBASE_STORAGE_BUCKET'),
+  messagingSenderId: requireEnv('VITE_FIREBASE_MESSAGING_SENDER_ID'),
+  appId: requireEnv('VITE_FIREBASE_APP_ID'),
+  measurementId: import.meta.env.VITE_FIREBASE_MEASUREMENT_ID,
 };
 
 // Initialize Firebase

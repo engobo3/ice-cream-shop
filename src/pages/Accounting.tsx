@@ -5,12 +5,17 @@ import { db, storage } from '../firebase';
 import { useAuth } from '../context/AuthContext';
 import { useNavigate } from 'react-router-dom';
 import SalesInsights from '../components/SalesInsights';
+import type { Order, Expense } from '../models/Schemas';
+import { timestampToDate } from '../utils/timestamp';
+
+type WithId<T> = T & { id: string };
+type HourlyTrafficBucket = { hour: number; count: number };
 
 const Accounting: React.FC = () => {
     const { currentUser, loading: authLoading } = useAuth();
     const navigate = useNavigate();
-    const [orders, setOrders] = useState<any[]>([]);
-    const [expenses, setExpenses] = useState<any[]>([]); // New State for Expenses
+    const [orders, setOrders] = useState<WithId<Order>[]>([]);
+    const [expenses, setExpenses] = useState<WithId<Expense>[]>([]);
     const [loading, setLoading] = useState(true);
 
     // Simple Expense Form State
@@ -52,8 +57,8 @@ const Accounting: React.FC = () => {
                 getDocs(query(collection(db, 'expenses'), orderBy('timestamp', 'desc')))
             ]);
 
-            const ordersData = ordersSnap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
-            const expensesData = expensesSnap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+            const ordersData = ordersSnap.docs.map(doc => ({ id: doc.id, ...doc.data() }) as WithId<Order>);
+            const expensesData = expensesSnap.docs.map(doc => ({ id: doc.id, ...doc.data() }) as WithId<Expense>);
 
             setOrders(ordersData);
             setExpenses(expensesData);
@@ -65,9 +70,9 @@ const Accounting: React.FC = () => {
         }
     };
 
-    const [hourlyTraffic, setHourlyTraffic] = useState<any[]>([]);
+    const [hourlyTraffic, setHourlyTraffic] = useState<HourlyTrafficBucket[]>([]);
 
-    const calculateStats = (ordersData: any[], expensesData: any[]) => {
+    const calculateStats = (ordersData: WithId<Order>[], expensesData: WithId<Expense>[]) => {
         // Revenue & COGS
         let totalRev = 0;
         let totalCost = 0;
@@ -89,11 +94,9 @@ const Accounting: React.FC = () => {
             else if (method === 'mobile_money') mobileRev += amount;
             else if (method === 'card') cardRev += amount;
 
-            // Hourly Traffic
-            if (order.timestamp?.seconds) {
-                const date = new Date(order.timestamp.seconds * 1000);
-                const hour = date.getHours();
-                hours[hour] += 1; // Count orders, or could sum amount
+            const orderDate = timestampToDate(order.timestamp);
+            if (orderDate) {
+                hours[orderDate.getHours()] += 1;
             }
         });
 
@@ -385,14 +388,15 @@ const Accounting: React.FC = () => {
                         </thead>
                         <tbody>
                             {orders.slice(0, 10).map(order => {
-                                const profit = (parseFloat(order.totalPrice) - parseFloat(order.totalCost || 0));
+                                const profit = order.totalPrice - (order.totalCost || 0);
+                                const orderDate = timestampToDate(order.timestamp);
                                 return (
                                     <tr key={order.id} style={{ borderBottom: '1px solid #eee' }}>
                                         <td style={{ padding: '0.8rem', fontSize: '0.9rem' }}>
-                                            {order.timestamp?.seconds ? new Date(order.timestamp.seconds * 1000).toLocaleDateString() : 'N/A'}
+                                            {orderDate ? orderDate.toLocaleDateString() : 'N/A'}
                                         </td>
                                         <td style={{ padding: '0.8rem', fontWeight: 'bold' }}>${(order.totalPrice / 100).toFixed(2)}</td>
-                                        <td style={{ padding: '0.8rem', color: '#dc3545' }}>-${(order.totalCost / 100).toFixed(2)}</td>
+                                        <td style={{ padding: '0.8rem', color: '#dc3545' }}>-${((order.totalCost || 0) / 100).toFixed(2)}</td>
                                         <td style={{ padding: '0.8rem', color: 'green', fontWeight: 'bold' }}>+${(profit / 100).toFixed(2)}</td>
                                     </tr>
                                 )
@@ -419,7 +423,10 @@ const Accounting: React.FC = () => {
                             {expenses.slice(0, 10).map(exp => (
                                 <tr key={exp.id} style={{ borderBottom: '1px solid #eee' }}>
                                     <td style={{ padding: '0.8rem', fontSize: '0.9rem' }}>
-                                        {exp.timestamp?.seconds ? new Date(exp.timestamp.seconds * 1000).toLocaleDateString() : 'N/A'}
+                                        {(() => {
+                                            const d = timestampToDate(exp.timestamp);
+                                            return d ? d.toLocaleDateString() : 'N/A';
+                                        })()}
                                     </td>
                                     <td style={{ padding: '0.8rem' }}>{exp.description}</td>
                                     <td style={{ padding: '0.8rem', fontSize: '0.85rem', color: '#666' }}>{exp.type}</td>

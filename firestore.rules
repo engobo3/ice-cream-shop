@@ -7,10 +7,22 @@ service cloud.firestore {
       allow write: if request.auth != null;
     }
     
-    // Allow anyone to place an order (create only)
+    // Orders.
+    // Creates: we keep this open (no `request.auth != null`) because the
+    // customer cart supports guest checkout. The shape constraints below
+    // block naive spam (a script POSTing junk) without breaking real orders.
+    // Cloud Function writes (admin SDK) bypass these rules entirely.
+    // Once VITE_USE_CLOUD_ORDER_FN is fully cut over and the client-side
+    // paths are removed, tighten create to require auth and a valid source.
     match /orders/{document=**} {
-      allow create: if true;
-      allow read: if request.auth != null; // Authenticated users can read orders
+      allow create: if
+        request.resource.data.items is list &&
+        request.resource.data.items.size() > 0 &&
+        request.resource.data.totalPrice is int &&
+        request.resource.data.totalPrice >= 0 &&
+        request.resource.data.status in ['PENDING_PAYMENT', 'PAID'] &&
+        request.resource.data.source in ['pos', 'web'];
+      allow read: if request.auth != null;
     }
 
     // Inventory & Warehouse Management

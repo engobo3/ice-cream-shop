@@ -3,6 +3,7 @@ import { collection, getDocs, updateDoc, doc, query, orderBy, where, limit } fro
 import { db } from '../firebase';
 import { useAuth } from '../context/AuthContext';
 import { useSale } from '../context/SaleContext';
+import type { Flavor } from '../models/Schemas';
 
 import { useNavigate } from 'react-router-dom';
 
@@ -10,7 +11,7 @@ const Admin: React.FC = () => {
     const { currentUser, loading: authLoading } = useAuth();
     const { sale, toggleSale } = useSale();
     const navigate = useNavigate();
-    const [flavors, setFlavors] = useState<any[]>([]);
+    const [flavors, setFlavors] = useState<Flavor[]>([]);
     const [loading, setLoading] = useState(true);
     const [saleForm, setSaleForm] = useState({ active: false, percent: 10, msg: '' });
 
@@ -30,7 +31,7 @@ const Admin: React.FC = () => {
 
     const fetchFlavors = async () => {
         const querySnapshot = await getDocs(collection(db, "flavors"));
-        const flavorData = querySnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+        const flavorData = querySnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }) as Flavor);
         setFlavors(flavorData);
         setLoading(false);
     };
@@ -150,14 +151,14 @@ const Admin: React.FC = () => {
                                     <input
                                         type="number"
                                         defaultValue={flavor.cost || 0}
-                                        onBlur={(e) => updateFlavor(flavor.id, 'cost', parseFloat(e.target.value))}
+                                        onBlur={(e) => flavor.id && updateFlavor(flavor.id, 'cost', parseFloat(e.target.value))}
                                         style={{ width: '80px', padding: '0.5rem', borderRadius: '4px', border: '1px solid #ddd' }}
                                     />
                                     <span style={{ marginLeft: '0.5rem', fontSize: '0.8rem', color: '#888' }}>/unité</span>
                                 </td>
                                 <td style={{ padding: '1rem', display: 'flex', gap: '0.5rem' }}>
                                     <button
-                                        onClick={() => updateFlavor(flavor.id, 'stock', (flavor.stock || 0) + 10)}
+                                        onClick={() => flavor.id && updateFlavor(flavor.id, 'stock', (flavor.stock || 0) + 10)}
                                         className="btn"
                                         style={{ padding: '0.5rem 1rem', fontSize: '0.9rem', backgroundColor: '#eee' }}
                                     >
@@ -459,7 +460,7 @@ const PayrollCalculator: React.FC = () => {
     );
 };
 
-const SmartRestockWidget: React.FC<{ flavors: any[] }> = ({ flavors }) => {
+const SmartRestockWidget: React.FC<{ flavors: Flavor[] }> = ({ flavors }) => {
     const [velocity, setVelocity] = useState<Record<string, number>>({});
     const [loading, setLoading] = useState(true);
 
@@ -501,7 +502,7 @@ const SmartRestockWidget: React.FC<{ flavors: any[] }> = ({ flavors }) => {
 
     // Filter for items needing restock (< 3 days)
     const alerts = flavors.map(f => {
-        const vel = velocity[f.id] || 0;
+        const vel = (f.id && velocity[f.id]) || 0;
         const daysRemaining = vel > 0 ? (f.stock || 0) / vel : 999; // 999 if no sales
         return {
             ...f,

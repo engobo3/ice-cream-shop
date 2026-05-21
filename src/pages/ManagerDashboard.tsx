@@ -3,6 +3,8 @@ import { collection, query, orderBy, getDocs, where, doc, updateDoc } from 'fire
 import { db } from '../firebase';
 import { FlavorService } from '../services/FlavorService';
 import { Link } from 'react-router-dom';
+import type { Flavor, Order, UserProfile } from '../models/Schemas';
+import { timestampToDate } from '../utils/timestamp';
 
 interface DashboardStats {
     todayRevenue: number;
@@ -13,16 +15,22 @@ interface DashboardStats {
     cardRevenue: number;
 }
 
+type WithId<T> = T & { id: string };
+// `name` is set by some signup flows but isn't in the UserProfile schema yet.
+type StaffUser = WithId<UserProfile> & { name?: string };
+type RecentOrder = WithId<Order>;
+type LowStockAlert = { name: string; total: number };
+
 const ManagerDashboard: React.FC = () => {
-    const [activeFlavors, setActiveFlavors] = useState<any[]>([]);
+    const [activeFlavors, setActiveFlavors] = useState<Flavor[]>([]);
     const [stats, setStats] = useState<DashboardStats>({
         todayRevenue: 0, todayOrders: 0, todayAvgOrder: 0,
         cashRevenue: 0, mobileRevenue: 0, cardRevenue: 0
     });
-    const [clockedInStaff, setClockedInStaff] = useState<any[]>([]);
-    const [lowStockAlerts, setLowStockAlerts] = useState<any[]>([]);
-    const [recentOrders, setRecentOrders] = useState<any[]>([]);
-    const [allStaff, setAllStaff] = useState<any[]>([]);
+    const [clockedInStaff, setClockedInStaff] = useState<StaffUser[]>([]);
+    const [lowStockAlerts, setLowStockAlerts] = useState<LowStockAlert[]>([]);
+    const [recentOrders, setRecentOrders] = useState<RecentOrder[]>([]);
+    const [allStaff, setAllStaff] = useState<StaffUser[]>([]);
     const [loading, setLoading] = useState(true);
 
     useEffect(() => {
@@ -58,13 +66,11 @@ const ManagerDashboard: React.FC = () => {
             const ordersSnap = await getDocs(
                 query(collection(db, 'orders'), orderBy('timestamp', 'desc'))
             );
-            const allOrders = ordersSnap.docs.map(d => ({ id: d.id, ...d.data() })) as any[];
+            const allOrders = ordersSnap.docs.map(d => ({ id: d.id, ...d.data() }) as RecentOrder);
 
-            // Filter today's orders
             const todayOrders = allOrders.filter(o => {
-                if (!o.timestamp) return false;
-                const orderTime = o.timestamp.toDate ? o.timestamp.toDate() : new Date(o.timestamp);
-                return orderTime >= today;
+                const orderTime = timestampToDate(o.timestamp);
+                return orderTime !== null && orderTime >= today;
             });
 
             let totalRev = 0, cashRev = 0, mobileRev = 0, cardRev = 0;
@@ -97,7 +103,7 @@ const ManagerDashboard: React.FC = () => {
             const usersSnap = await getDocs(
                 query(collection(db, 'users'), where('isClockedIn', '==', true))
             );
-            setClockedInStaff(usersSnap.docs.map(d => ({ id: d.id, ...d.data() })));
+            setClockedInStaff(usersSnap.docs.map(d => ({ id: d.id, ...d.data() }) as StaffUser));
         } catch { /* ignore */ }
     };
 
@@ -121,8 +127,8 @@ const ManagerDashboard: React.FC = () => {
         try {
             const usersSnap = await getDocs(collection(db, 'users'));
             const staff = usersSnap.docs
-                .map(d => ({ id: d.id, ...d.data() }))
-                .filter((u: any) => u.role === 'employee' || u.role === 'manager');
+                .map(d => ({ id: d.id, ...d.data() }) as StaffUser)
+                .filter(u => u.role === 'employee' || u.role === 'manager');
             setAllStaff(staff);
         } catch { /* ignore */ }
     };
@@ -130,7 +136,7 @@ const ManagerDashboard: React.FC = () => {
     const handleSalaryUpdate = async (userId: string, salaryCents: number) => {
         try {
             await updateDoc(doc(db, 'users', userId), { monthlySalary: salaryCents });
-            setAllStaff(prev => prev.map((u: any) =>
+            setAllStaff(prev => prev.map(u =>
                 u.id === userId ? { ...u, monthlySalary: salaryCents } : u
             ));
         } catch (err) {
@@ -141,9 +147,9 @@ const ManagerDashboard: React.FC = () => {
 
     const fmt = (cents: number) => `$${(cents / 100).toFixed(2)}`;
 
-    const formatTime = (timestamp: any) => {
-        if (!timestamp) return '';
-        const date = timestamp.toDate ? timestamp.toDate() : new Date(timestamp);
+    const formatTime = (timestamp: RecentOrder['timestamp']) => {
+        const date = timestampToDate(timestamp);
+        if (!date) return '';
         return date.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
     };
 
@@ -342,7 +348,7 @@ const ManagerDashboard: React.FC = () => {
                         <p style={{ color: '#999', fontSize: '0.9rem' }}>Aucun employé trouvé.</p>
                     ) : (
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-                            {allStaff.map((s: any) => (
+                            {allStaff.map(s => (
                                 <div key={s.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0.4rem 0', borderBottom: '1px solid #f0f0f0' }}>
                                     <div>
                                         <div style={{ fontSize: '0.9rem', fontWeight: 600 }}>{s.email || s.name || s.id}</div>
@@ -393,7 +399,7 @@ const ManagerDashboard: React.FC = () => {
                                     <tr key={o.id} style={{ borderBottom: '1px solid #f0f0f0' }}>
                                         <td style={{ padding: '0.5rem' }}>{formatTime(o.timestamp)}</td>
                                         <td style={{ padding: '0.5rem' }}>
-                                            {o.items?.map((item: any) => `${item.name} x${item.quantity}`).join(', ') || '-'}
+                                            {o.items?.map(item => `${item.name} x${item.quantity}`).join(', ') || '-'}
                                         </td>
                                         <td style={{ padding: '0.5rem', fontWeight: 600 }}>{fmt(o.totalPrice || 0)}</td>
                                         <td style={{ padding: '0.5rem' }}>

@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
 import { useCart } from '../context/CartContext';
+import type { Flavor } from '../models/Schemas';
 
 interface OrderModalProps {
-    flavor: { id: string; name: string; price: number; image: string } | null;
+    flavor: Flavor | null;
     onClose: () => void;
 }
 
@@ -12,18 +13,19 @@ const OrderModal: React.FC<OrderModalProps> = ({ flavor, onClose }) => {
     const [quantity, setQuantity] = useState(1);
     const [success, setSuccess] = useState(false);
 
-    if (!flavor) return null;
+    if (!flavor || !flavor.id) return null;
+    const flavorId = flavor.id;
 
     const handleSubmit = (e: React.FormEvent) => {
         e.preventDefault();
 
         addToCart({
-            flavorId: flavor.id,
+            flavorId,
             name: flavor.name,
             price: flavor.price, // Already number (cents)
             type,
             quantity,
-            image: flavor.image
+            image: flavor.image ?? ''
         });
 
         setSuccess(true);

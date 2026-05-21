@@ -4,17 +4,19 @@ import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import Recommendations from '../components/Recommendations';
 import { useUser } from '../context/UserContext';
+import { useToast } from '../context/ToastContext';
 import { OrderService } from '../services/OrderService';
-import { writeBatch } from 'firebase/firestore';
-import { db } from '../firebase';
 
 
 type CheckoutStep = 'review' | 'shipping' | 'payment' | 'confirmation';
 
+const USE_CLOUD_FN = import.meta.env.VITE_USE_CLOUD_ORDER_FN === 'true';
+
 const Cart: React.FC = () => {
-    const { items, removeFromCart, updateQuantity, totalPrice } = useCart();
+    const { items, clearCart, removeFromCart, updateQuantity, totalPrice } = useCart();
     const { currentUser } = useAuth();
     const { userProfile, addPoints, redeemPoints } = useUser();
+    const toast = useToast();
 
     // State for Wizard
     const [step, setStep] = useState<CheckoutStep>('review');
@@ -73,96 +75,68 @@ const Cart: React.FC = () => {
         setLoading(true);
 
         try {
-            const batch = writeBatch(db);
+            const paymentDetails = paymentMethod === 'card'
+                ? { last4: card.number.slice(-4), provider: 'Stripe Mock' }
+                : { provider: mobileMoney.provider, phone: mobileMoney.phone };
 
-            // 1. Generate order number & create the order
-            const orderNum = await OrderService.generateOrderNumber();
+            let resultOrderId: string | null = null;
+            let resultOrderNumber: number;
 
-            const orderData: any = {
-                userId: currentUser?.uid || 'guest',
-                customerName: pickup.name,
-                customerPhone: pickup.phone || undefined,
-                orderNumber: orderNum,
-                deliveryType: 'pickup',
-                pickupDetails: pickup,
-                items,
-                totalPrice: finalPrice, // Cents
-                totalCost: 0, // Placeholder
-                discountAmount: discount,
-                status: 'PENDING_PAYMENT',
-                paymentMethod: paymentMethod,
-                paymentDetails: paymentMethod === 'card'
-                    ? { last4: card.number.slice(-4), provider: 'Stripe Mock' }
-                    : { provider: mobileMoney.provider, phone: mobileMoney.phone },
-                source: 'web'
-            };
+            if (USE_CLOUD_FN) {
+                // Server-authoritative path: prices, redemption, points award,
+                // and order creation are one atomic transaction.
+                const res = await OrderService.createWebOrderViaFunction({
+                    items,
+                    pickup,
+                    paymentMethod,
+                    paymentDetails,
+                    redeemPoints: isRedeemed,
+                });
+                if (!res.success) throw new Error(res.error);
+                resultOrderId = res.orderId;
+                resultOrderNumber = res.orderNumber;
+            } else {
+                // Legacy client-side path. Known atomicity gap: order doc and
+                // points update are independent writes (see ONBOARDING §13).
+                const orderNum = await OrderService.generateOrderNumber();
+                const result = await OrderService.createOrderClientSide({
+                    userId: currentUser?.uid || 'guest',
+                    customerName: pickup.name,
+                    customerPhone: pickup.phone || undefined,
+                    orderNumber: orderNum,
+                    items,
+                    totalPrice: finalPrice,
+                    totalCost: 0,
+                    discountAmount: discount,
+                    status: 'PENDING_PAYMENT',
+                    paymentMethod,
+                    paymentDetails,
+                    source: 'web',
+                });
+                if (!result.success) throw new Error(result.error);
 
-            const result = await OrderService.createOrderClientSide(orderData);
-            if (!result.success) throw new Error(result.error);
+                const pointsEarned = Math.floor(finalPrice / 100);
+                if (pointsEarned > 0) {
+                    await addPoints(pointsEarned);
+                }
 
-            // Track order for notifications
-            setOrderId(result.orderId || null);
-            setOrderNumber(orderNum);
-            // Note: batch logic for stock reservation was skipped in original too. 
-            // If we wanted to keep batch structure we would need OrderService to accept a batch?
-            // For now, assume OrderService handles the Order Create write.
-            // If we have other batch writes (like points), we should do them separately or update Service.
-
-            // 71: Points logic follows...
-
-            // 1b. Award Points (Optimistic)
-            // Earn 1 point per dollar spent (based on final price)
-            // 1b. Award Points (Optimistic)
-            // Earn 1 point per dollar spent (based on final price in Cents)
-            const pointsEarned = Math.floor(finalPrice / 100);
-            if (pointsEarned > 0) {
-                // We call this async but don't await blocking the UI flow strictly, 
-                // though cleaner to just do it. Ideally this happens on server-side (Cloud Function or Trigger),
-                // but for now client-side is acceptable as per requirements.
-                addPoints(pointsEarned);
+                resultOrderId = result.orderId ?? null;
+                resultOrderNumber = orderNum;
             }
 
-            // 2. Decrement stock (Optimistic: reserve stock)
-            // SKIPPED FOR DEMO: Mock data uses IDs that don't satisfy Firestore constraints
-            /*
-            items.forEach(item => {
-                const flavorRef = doc(db, 'flavors', item.flavorId);
-                batch.update(flavorRef, {
-                    stock: increment(-item.quantity)
-                });
-            });
-            */
+            setOrderId(resultOrderId);
+            setOrderNumber(resultOrderNumber);
 
-            // 2. Decrement stock (Skipped)
-            // ...
-
-            // If we had other batch ops, commit them:
-            await batch.commit();
-
-            // 3. Initiate Mock Payment (For Demo/No-Billing Projects)
-            // 3. Initiate Mock Payment (For Demo/No-Billing Projects)
-            console.log("Initiating Mock Payment...", {
-                amount: finalPrice / 100, // Display logic expects Dollars? Or cents? Usually Log expects human readable
-                currency: 'USD',
-                email: currentUser?.email || 'guest@scoops.drc',
-                name: pickup.name
-            });
-
-            // Simulate network delay
+            // Simulate payment processor delay (mock — to be replaced by real
+            // Stripe / Flutterwave webhook confirming the PENDING_PAYMENT order).
             await new Promise(resolve => setTimeout(resolve, 2000));
 
-            // Mock Success
             setStep('confirmation');
-            setLoading(false);
-
-            // Clear cart
-            // Note: In real app, we'd clear locally, but here `OrderModal` adds to local state which persists.
-            // We should ideally clear the cart context here.
-            // For now, let's assume successful redirect to confirmation step is enough.
-
+            clearCart();
         } catch (error) {
-            console.error("Error submitting order:", error);
-            alert("Payment init failed. Please try again.");
+            const message = error instanceof Error ? error.message : 'Erreur lors de la commande';
+            toast.error(message);
+        } finally {
             setLoading(false);
         }
     };
@@ -409,8 +383,15 @@ const Cart: React.FC = () => {
                             <p style={{ fontSize: '0.9rem', marginBottom: '0.5rem' }}>Échangez 50 points pour 5$ de rabais!</p>
                             <button
                                 onClick={async () => {
-                                    const success = await redeemPoints(50);
-                                    if (success) setIsRedeemed(true);
+                                    if (USE_CLOUD_FN) {
+                                        // Server applies the redemption atomically at checkout.
+                                        // The button is intent-only; balance is not debited yet.
+                                        setIsRedeemed(true);
+                                    } else {
+                                        const success = await redeemPoints(50);
+                                        if (success) setIsRedeemed(true);
+                                        else toast.error('Solde insuffisant');
+                                    }
                                 }}
                                 className="btn"
                                 style={{ width: '100%', fontSize: '0.9rem', backgroundColor: 'var(--color-primary)', color: 'white' }}
@@ -443,7 +424,7 @@ const Cart: React.FC = () => {
                             <button className="btn btn-primary" style={{ flex: 1 }}
                                 onClick={() => {
                                     if (pickup.name && pickup.phone) setStep('payment');
-                                    else alert("Veuillez remplir tous les champs");
+                                    else toast.error('Veuillez remplir tous les champs');
                                 }}>
                                 Paiement
                             </button>
