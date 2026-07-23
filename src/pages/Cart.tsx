@@ -8,14 +8,18 @@ import { useToast } from '../context/ToastContext';
 import { OrderService } from '../services/OrderService';
 
 
-type CheckoutStep = 'review' | 'shipping' | 'payment' | 'confirmation';
+type CheckoutStep = 'review' | 'shipping' | 'payment' | 'awaiting_payment' | 'confirmation';
 
 const USE_CLOUD_FN = import.meta.env.VITE_USE_CLOUD_ORDER_FN === 'true';
+
+// Statuses that mean "the kitchen has finished and the customer can pick up".
+// READY_FOR_PICKUP is the current value; FULFILLED is the legacy equivalent.
+const READY_STATUSES = ['READY_FOR_PICKUP', 'FULFILLED'];
 
 const Cart: React.FC = () => {
     const { items, clearCart, removeFromCart, updateQuantity, totalPrice } = useCart();
     const { currentUser } = useAuth();
-    const { userProfile, addPoints, redeemPoints } = useUser();
+    const { userProfile } = useUser();
     const toast = useToast();
 
     // State for Wizard
@@ -25,7 +29,14 @@ const Cart: React.FC = () => {
     const [orderId, setOrderId] = useState<string | null>(null);
     const [orderNumber, setOrderNumber] = useState<number | null>(null);
     const [orderReady, setOrderReady] = useState(false);
-    const unsubRef = useRef<(() => void) | null>(null);
+    // True once payment is confirmed (simulated/redirect). Drives the
+    // confirmation-screen copy: "paid, being prepared" vs "pay at counter".
+    const [isPaid, setIsPaid] = useState(false);
+
+    // Synchronous re-entrancy guard: `loading` state lags a fast double-tap,
+    // so a ref blocks the second submit before React re-renders the disabled
+    // button (prevents duplicate orders + double point redemption).
+    const inFlightRef = useRef(false);
 
     // Subscribe to order status for browser notification
     useEffect(() => {
@@ -35,7 +46,7 @@ const Cart: React.FC = () => {
             Notification.requestPermission();
         }
         const unsub = OrderService.subscribeOrder(orderId, (order) => {
-            if (order && order.status === 'FULFILLED') {
+            if (order && READY_STATUSES.includes(order.status as string)) {
                 setOrderReady(true);
                 if ('Notification' in window && Notification.permission === 'granted') {
                     new Notification('SCOOPS', { body: 'Votre commande est prête! Venez la récupérer.' });
@@ -43,7 +54,6 @@ const Cart: React.FC = () => {
                 unsub();
             }
         });
-        unsubRef.current = unsub;
         return () => unsub();
     }, [orderId]);
 
@@ -70,78 +80,126 @@ const Cart: React.FC = () => {
         name: ''
     });
 
-    const handleCheckout = async (e: React.FormEvent) => {
-        e.preventDefault();
+    const handleCheckout = async () => {
+        // Guest checkout is not supported: a web order needs an owner so it can
+        // be tracked, notified, refunded, and credited with points. Rules also
+        // require auth to create an order.
+        if (!currentUser) {
+            toast.error('Connectez-vous pour finaliser votre commande.');
+            return;
+        }
+        // Web ordering is server-authoritative: the order, its prices, and its
+        // points all come from the createWebOrder Cloud Function. Without the
+        // functions deployed there is no safe way to price or collect payment
+        // online, so online checkout is disabled (order at the counter instead).
+        if (!USE_CLOUD_FN) {
+            toast.error('Commande en ligne indisponible. Commandez au comptoir.');
+            return;
+        }
+        if (inFlightRef.current) return;
+        inFlightRef.current = true;
         setLoading(true);
 
         try {
             const paymentDetails = paymentMethod === 'card'
-                ? { last4: card.number.slice(-4), provider: 'Stripe Mock' }
-                : { provider: mobileMoney.provider, phone: mobileMoney.phone };
+                ? { last4: card.number.slice(-4) || undefined, provider: 'Carte' }
+                : { provider: mobileMoney.provider, phone: mobileMoney.phone || undefined };
 
-            let resultOrderId: string | null = null;
-            let resultOrderNumber: number;
-
-            if (USE_CLOUD_FN) {
-                // Server-authoritative path: prices, redemption, points award,
-                // and order creation are one atomic transaction.
-                const res = await OrderService.createWebOrderViaFunction({
-                    items,
-                    pickup,
-                    paymentMethod,
-                    paymentDetails,
-                    redeemPoints: isRedeemed,
-                });
-                if (!res.success) throw new Error(res.error);
-                resultOrderId = res.orderId;
-                resultOrderNumber = res.orderNumber;
-            } else {
-                // Legacy client-side path. Known atomicity gap: order doc and
-                // points update are independent writes (see ONBOARDING §13).
-                const orderNum = await OrderService.generateOrderNumber();
-                const result = await OrderService.createOrderClientSide({
-                    userId: currentUser?.uid || 'guest',
-                    customerName: pickup.name,
-                    customerPhone: pickup.phone || undefined,
-                    orderNumber: orderNum,
-                    items,
-                    totalPrice: finalPrice,
-                    totalCost: 0,
-                    discountAmount: discount,
-                    status: 'PENDING_PAYMENT',
-                    paymentMethod,
-                    paymentDetails,
-                    source: 'web',
-                });
-                if (!result.success) throw new Error(result.error);
-
-                const pointsEarned = Math.floor(finalPrice / 100);
-                if (pointsEarned > 0) {
-                    await addPoints(pointsEarned);
-                }
-
-                resultOrderId = result.orderId ?? null;
-                resultOrderNumber = orderNum;
-            }
+            // Server-authoritative order creation: prices and point redemption
+            // are validated in one transaction. Points are NOT awarded here —
+            // that happens when payment settles.
+            const res = await OrderService.createWebOrderViaFunction({
+                items,
+                pickup,
+                paymentMethod,
+                paymentDetails,
+                redeemPoints: isRedeemed,
+            });
+            if (!res.success) throw new Error(res.error);
+            const resultOrderId = res.orderId;
+            const resultOrderNumber = res.orderNumber;
 
             setOrderId(resultOrderId);
             setOrderNumber(resultOrderNumber);
 
-            // Simulate payment processor delay (mock — to be replaced by real
-            // Stripe / Flutterwave webhook confirming the PENDING_PAYMENT order).
-            await new Promise(resolve => setTimeout(resolve, 2000));
+            // Server-authoritative payment: ask the backend how to collect.
+            const pay = await OrderService.initiatePayment(resultOrderId);
+            if (!pay.success) throw new Error(pay.error);
 
-            setStep('confirmation');
-            clearCart();
+            if (pay.mode === 'redirect') {
+                // Hosted payment page (real provider). The provider webhook
+                // marks the order PAID; the customer returns to /payment-success.
+                clearCart();
+                window.location.href = pay.link;
+                return;
+            }
+
+            // Simulated provider: show the confirm-on-phone screen.
+            setStep('awaiting_payment');
         } catch (error) {
             const message = error instanceof Error ? error.message : 'Erreur lors de la commande';
             toast.error(message);
         } finally {
             setLoading(false);
+            inFlightRef.current = false;
+        }
+    };
+
+    // Simulated-payment confirmation: the customer taps "J'ai payé" after the
+    // (mock) USSD prompt. Server verifies + flips the order to PAID and awards
+    // points. Only reachable with the simulated provider.
+    const confirmPayment = async () => {
+        if (!orderId || inFlightRef.current) return;
+        inFlightRef.current = true;
+        setLoading(true);
+        try {
+            const res = await OrderService.confirmSimulatedPayment(orderId);
+            if (!res.success) throw new Error(res.error);
+            setIsPaid(true);
+            setStep('confirmation');
+            clearCart();
+        } catch (error) {
+            const message = error instanceof Error ? error.message : 'Erreur lors de la confirmation du paiement';
+            toast.error(message);
+        } finally {
+            setLoading(false);
+            inFlightRef.current = false;
         }
     };
 
     // --- RENDER STEPS ---
+
+    if (step === 'awaiting_payment') {
+        return (
+            <div className="container section-padding" style={{ textAlign: 'center', maxWidth: '480px' }}>
+                <div style={{ fontSize: '4rem', marginBottom: '1rem' }}>📱</div>
+                <h1 style={{ fontSize: '2rem', marginBottom: '1rem' }}>Confirmez le paiement</h1>
+                {paymentMethod === 'mobile_money' ? (
+                    <p style={{ fontSize: '1.1rem', color: '#555', marginBottom: '2rem', lineHeight: 1.5 }}>
+                        Un message a été envoyé au <strong>{mobileMoney.phone || 'votre téléphone'}</strong> ({mobileMoney.provider}).
+                        Entrez votre code PIN pour valider le paiement de <strong>${(finalPrice / 100).toFixed(2)}</strong>,
+                        puis appuyez sur le bouton ci-dessous.
+                    </p>
+                ) : (
+                    <p style={{ fontSize: '1.1rem', color: '#555', marginBottom: '2rem', lineHeight: 1.5 }}>
+                        Validez le paiement de <strong>${(finalPrice / 100).toFixed(2)}</strong> par carte,
+                        puis appuyez sur le bouton ci-dessous.
+                    </p>
+                )}
+                <button
+                    className="btn btn-primary"
+                    style={{ width: '100%', padding: '1rem', fontSize: '1.1rem' }}
+                    onClick={confirmPayment}
+                    disabled={loading}
+                >
+                    {loading ? 'Vérification...' : "J'ai payé"}
+                </button>
+                <p style={{ color: '#999', fontSize: '0.85rem', marginTop: '1rem' }}>
+                    Commande #{orderNumber} — ne fermez pas cette page.
+                </p>
+            </div>
+        );
+    }
 
     if (step === 'confirmation') {
         return (
@@ -158,19 +216,30 @@ const Cart: React.FC = () => {
                     </div>
                 ) : (
                     <>
-                        <div style={{ fontSize: '5rem', marginBottom: '1rem' }}>🎉</div>
-                        <h1 style={{ fontSize: '2.5rem', marginBottom: '1rem' }}>Commande Confirmée!</h1>
+                        <div style={{ fontSize: '5rem', marginBottom: '1rem' }}>{isPaid ? '🎉' : '🧾'}</div>
+                        <h1 style={{ fontSize: '2.5rem', marginBottom: '1rem' }}>
+                            {isPaid ? 'Paiement Confirmé!' : 'Commande Enregistrée!'}
+                        </h1>
                     </>
                 )}
-                <p style={{ fontSize: '1.2rem', marginBottom: '2rem' }}>
-                    Merci {pickup.name}. Votre commande sera prête à être récupérée en magasin.
+                <p style={{ fontSize: '1.2rem', marginBottom: '1rem' }}>
+                    Merci {pickup.name}. {isPaid
+                        ? 'Votre commande est en préparation.'
+                        : 'Présentez ce numéro au comptoir pour payer et récupérer votre commande.'}
                 </p>
                 <div style={{ backgroundColor: '#F8F9FA', display: 'inline-block', padding: '1rem 2rem', borderRadius: '10px' }}>
                     <p style={{ fontSize: '2rem', fontWeight: 800, margin: '0.5rem 0' }}>#{orderNumber}</p>
-                    <p style={{ color: '#666', margin: 0 }}>Gardez cette page ouverte pour être notifié quand votre commande est prête.</p>
+                    <p style={{ color: '#666', margin: 0 }}>
+                        {isPaid
+                            ? 'Gardez cette page ouverte pour être notifié quand votre commande est prête.'
+                            : 'Suivez votre commande dans "Mes commandes".'}
+                    </p>
                 </div>
                 <br /><br />
-                <Link to="/menu" className="btn btn-primary">Retour au Menu</Link>
+                <div style={{ display: 'flex', gap: '1rem', justifyContent: 'center' }}>
+                    <Link to="/orders" className="btn btn-primary">Mes commandes</Link>
+                    <Link to="/menu" className="btn btn-outline">Retour au Menu</Link>
+                </div>
             </div>
         );
     }
@@ -375,24 +444,18 @@ const Cart: React.FC = () => {
                         <span>En Magasin (Gratuit)</span>
                     </div>
 
-                    {userProfile && userProfile.points >= 50 && !isRedeemed && (
+                    {/* Loyalty redemption is only offered on the server-authoritative
+                        path, where the 50-point debit happens atomically inside the
+                        order transaction (and is refunded if the order is cancelled).
+                        The button is intent-only — no balance is touched until checkout. */}
+                    {USE_CLOUD_FN && userProfile && userProfile.points >= 50 && !isRedeemed && (
                         <div style={{ marginBottom: '1rem', padding: '1rem', backgroundColor: 'var(--color-white)', borderRadius: '4px', border: '1px solid var(--color-secondary)' }}>
                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
                                 <span style={{ fontWeight: 'bold', color: 'var(--color-primary)' }}>⭐ Vos Points: {userProfile.points}</span>
                             </div>
                             <p style={{ fontSize: '0.9rem', marginBottom: '0.5rem' }}>Échangez 50 points pour 5$ de rabais!</p>
                             <button
-                                onClick={async () => {
-                                    if (USE_CLOUD_FN) {
-                                        // Server applies the redemption atomically at checkout.
-                                        // The button is intent-only; balance is not debited yet.
-                                        setIsRedeemed(true);
-                                    } else {
-                                        const success = await redeemPoints(50);
-                                        if (success) setIsRedeemed(true);
-                                        else toast.error('Solde insuffisant');
-                                    }
-                                }}
+                                onClick={() => setIsRedeemed(true)}
                                 className="btn"
                                 style={{ width: '100%', fontSize: '0.9rem', backgroundColor: 'var(--color-primary)', color: 'white' }}
                             >
@@ -430,10 +493,29 @@ const Cart: React.FC = () => {
                             </button>
                         </div>
                     )}
-                    {step === 'payment' && (
+                    {step === 'payment' && !currentUser && (
+                        <div>
+                            <div style={{ backgroundColor: '#fff3cd', color: '#856404', padding: '0.75rem 1rem', borderRadius: '8px', fontSize: '0.9rem', marginBottom: '0.75rem' }}>
+                                Connectez-vous pour finaliser votre commande.
+                            </div>
+                            <div style={{ display: 'flex', gap: '0.5rem' }}>
+                                <button className="btn btn-outline" onClick={() => setStep('shipping')}>Retour</button>
+                                <Link to="/login" className="btn btn-primary" style={{ flex: 1, textAlign: 'center' }}>Se connecter</Link>
+                            </div>
+                        </div>
+                    )}
+                    {step === 'payment' && currentUser && !USE_CLOUD_FN && (
+                        <div>
+                            <div style={{ backgroundColor: '#fff3cd', color: '#856404', padding: '0.75rem 1rem', borderRadius: '8px', fontSize: '0.9rem', marginBottom: '0.75rem' }}>
+                                Le paiement en ligne n'est pas activé. Passez votre commande au comptoir.
+                            </div>
+                            <button className="btn btn-outline" onClick={() => setStep('shipping')}>Retour</button>
+                        </div>
+                    )}
+                    {step === 'payment' && currentUser && USE_CLOUD_FN && (
                         <div style={{ display: 'flex', gap: '0.5rem' }}>
                             <button className="btn btn-outline" onClick={() => setStep('shipping')}>Retour</button>
-                            <button className="btn btn-primary" style={{ flex: 1 }} onClick={handleCheckout} disabled={loading}>
+                            <button className="btn btn-primary" style={{ flex: 1 }} onClick={() => void handleCheckout()} disabled={loading}>
                                 {loading ? 'Traitement...' : 'Payer ' + (finalPrice / 100).toFixed(2) + '$'}
                             </button>
                         </div>

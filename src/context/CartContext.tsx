@@ -30,11 +30,29 @@ export const useCart = () => {
     return context;
 };
 
-export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-    const [items, setItems] = useState<CartItem[]>(() => {
+/**
+ * Read the persisted cart, tolerating corruption. A malformed `cart` entry
+ * (truncated write, manual tampering, a schema change) would otherwise make
+ * `JSON.parse` throw during the initial render and crash the whole app on
+ * every load — permanently, because the bad value stays in localStorage.
+ */
+const loadCart = (): CartItem[] => {
+    try {
         const saved = localStorage.getItem('cart');
-        return saved ? JSON.parse(saved) : [];
-    });
+        if (!saved) return [];
+        const parsed = JSON.parse(saved);
+        if (!Array.isArray(parsed)) return [];
+        // Keep only well-shaped items so a partial/old record can't poison state.
+        return parsed.filter((i): i is CartItem =>
+            i && typeof i.id === 'string' && typeof i.price === 'number' && typeof i.quantity === 'number',
+        );
+    } catch {
+        return [];
+    }
+};
+
+export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+    const [items, setItems] = useState<CartItem[]>(loadCart);
 
     useEffect(() => {
         localStorage.setItem('cart', JSON.stringify(items));

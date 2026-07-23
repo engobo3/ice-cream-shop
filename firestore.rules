@@ -1,86 +1,120 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Flavors: public read, authenticated users can write (for daily flavor toggle)
+
+    // ---- Helpers ----
+    function isSignedIn() {
+      return request.auth != null;
+    }
+    function roleOf(uid) {
+      return get(/databases/$(database)/documents/users/$(uid)).data.role;
+    }
+    function isStaff() {
+      return isSignedIn() && roleOf(request.auth.uid) in ['employee', 'manager', 'admin'];
+    }
+    function isAdmin() {
+      return isSignedIn() && roleOf(request.auth.uid) == 'admin';
+    }
+
+    // Flavors (menu): public read so the storefront works logged-out.
+    // WRITE is staff-only — previously any authenticated customer could
+    // rewrite menu prices or disable flavors.
     match /flavors/{document=**} {
       allow read: if true;
-      allow write: if request.auth != null;
+      allow write: if isStaff();
     }
-    
+
     // Orders.
-    // Creates: we keep this open (no `request.auth != null`) because the
-    // customer cart supports guest checkout. The shape constraints below
-    // block naive spam (a script POSTing junk) without breaking real orders.
-    // Cloud Function writes (admin SDK) bypass these rules entirely.
-    // Once VITE_USE_CLOUD_ORDER_FN is fully cut over and the client-side
-    // paths are removed, tighten create to require auth and a valid source.
     match /orders/{orderId} {
-      allow create: if
-        request.resource.data.items is list &&
-        request.resource.data.items.size() > 0 &&
-        request.resource.data.totalPrice is int &&
-        request.resource.data.totalPrice >= 0 &&
-        request.resource.data.status in ['PENDING_PAYMENT', 'PAID'] &&
-        request.resource.data.source in ['pos', 'web'];
+      // Create from the CLIENT is limited to STAFF POS orders. Customer web
+      // orders MUST go through the createWebOrder Cloud Function (admin SDK,
+      // which bypasses these rules) so their prices, discounts, and points are
+      // server-authoritative. This closes the hole where anyone with the public
+      // config could addDoc a $0.01 web order and then pay a penny for it, or
+      // inject fake PAID orders into the kitchen queue.
+      allow create: if isStaff()
+        && request.resource.data.items is list
+        && request.resource.data.items.size() > 0
+        && request.resource.data.totalPrice is int
+        && request.resource.data.totalPrice >= 0
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.status in ['PENDING_PAYMENT', 'PAID']
+        && request.resource.data.source == 'pos';
 
-      allow read: if request.auth != null;
+      // Read: the owning customer OR any staff member. Previously ANY logged-in
+      // user could read EVERY order (other customers' names + phone numbers).
+      allow read: if isSignedIn()
+        && (resource.data.userId == request.auth.uid || isStaff());
 
-      // Updates: two paths.
-      //   1. Staff (employee/manager/admin) can advance status through the
-      //      kitchen pipeline. They cannot edit items or totalPrice.
-      //   2. The order owner can cancel their own order, but only while it
-      //      is still PENDING_PAYMENT or PAID (before the kitchen starts).
-      allow update: if request.auth != null && (
-        // Staff: kitchen workflow
+      // Update: two paths.
+      //   1. Staff advance status through the kitchen pipeline. They cannot
+      //      touch money/identity fields (items, totalPrice, discountAmount,
+      //      userId, source).
+      //   2. The owner cancels their own order — ONLY while PENDING_PAYMENT.
+      //      A PAID order carries awarded loyalty points; cancelling it must go
+      //      through cancelOrderAndRefund (admin SDK) so those points are
+      //      reversed. Allowing a client to flip PAID→CANCELLED here would let a
+      //      customer keep the points awarded on payment (point farming).
+      allow update: if isSignedIn() && (
         (
-          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['employee', 'manager', 'admin']
+          isStaff()
           && request.resource.data.items == resource.data.items
           && request.resource.data.totalPrice == resource.data.totalPrice
+          && request.resource.data.discountAmount == resource.data.discountAmount
+          && request.resource.data.userId == resource.data.userId
+          && request.resource.data.source == resource.data.source
           && request.resource.data.status in ['PAID', 'PREPARING', 'READY_FOR_PICKUP', 'COMPLETED', 'CANCELLED', 'FULFILLED']
         )
         ||
-        // Customer: cancel own order
         (
           resource.data.userId == request.auth.uid
-          && resource.data.status in ['PENDING_PAYMENT', 'PAID']
+          && resource.data.status == 'PENDING_PAYMENT'
           && request.resource.data.status == 'CANCELLED'
           && request.resource.data.items == resource.data.items
           && request.resource.data.totalPrice == resource.data.totalPrice
+          && request.resource.data.userId == resource.data.userId
+          && request.resource.data.discountAmount == resource.data.discountAmount
         )
       );
     }
 
-    // Inventory & Warehouse Management
+    // Payments ledger (written only by Cloud Functions via the admin SDK).
+    // Owner may read their own payment records; nobody writes from the client.
+    match /payments/{paymentId} {
+      allow read: if isSignedIn()
+        && (resource.data.userId == request.auth.uid || isStaff());
+      allow write: if false;
+    }
+
+    // Inventory / warehouse — staff only (was: any authenticated user, so
+    // customers could read stock and rewrite quantities).
     match /inventory_batches/{document=**} {
-      allow read, write: if request.auth != null;
+      allow read, write: if isStaff();
     }
     match /inventory_events/{document=**} {
-      allow read, write: if request.auth != null;
+      allow read, write: if isStaff();
     }
 
-    // Procurement Logs
+    // Procurement, shift closes, cash movements — staff only.
     match /procurement_logs/{document=**} {
-      allow read, write: if request.auth != null;
+      allow read, write: if isStaff();
     }
-    
-    // Shift Closes
     match /shift_closes/{document=**} {
-        allow read, write: if request.auth != null;
+      allow read, write: if isStaff();
     }
-    
-    // Cash Movements (Payouts & Returns)
     match /cash_movements/{document=**} {
-        allow read, write: if request.auth != null;
+      allow read, write: if isStaff();
     }
 
-    // Time Logs (Clock In/Out)
+    // Time logs (clock in/out) — staff only. A staff member writes their own
+    // entries; managers/admins read the team's.
     match /time_logs/{document=**} {
-        allow read, write: if request.auth != null;
+      allow read, write: if isStaff();
     }
 
-    // AI Insights Cache (written by Cloud Functions admin SDK, read by authenticated users)
+    // AI Insights Cache (written by Cloud Functions admin SDK, read by staff)
     match /ai_insights/{document=**} {
-      allow read: if request.auth != null;
+      allow read: if isStaff();
     }
 
     // AI Recommendations Cache (public read, written by Cloud Functions only)
@@ -88,33 +122,39 @@ service cloud.firestore {
       allow read: if true;
     }
 
-    // Shifts (Schedule)
-    match /shifts/{shiftId} {
-        allow read: if request.auth != null;
-        allow write: if request.auth != null &&
-            get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['manager', 'admin'];
+    // Config (e.g. active sale) — public read for the storefront, staff write.
+    match /config/{document=**} {
+      allow read: if true;
+      allow write: if isStaff();
     }
 
-    // User Management Rules
+    // Shifts (Schedule)
+    match /shifts/{shiftId} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn() && roleOf(request.auth.uid) in ['manager', 'admin'];
+    }
+
+    // User Management.
     match /users/{userId} {
-      // Staff can read any profile (needed for TodayTeam + ManagerDashboard)
-      allow read: if request.auth != null && (
-        request.auth.uid == userId ||
-        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['employee', 'manager', 'admin']
+      // Staff can read any profile (TodayTeam + ManagerDashboard); a user can
+      // always read their own.
+      allow read: if isSignedIn() && (request.auth.uid == userId || isStaff());
+
+      // Update:
+      //   - Admins can change anything (including role + points).
+      //   - A user can update their OWN profile but NOT `role` or `points`.
+      //     Points are minted only by Cloud Functions (admin SDK) at payment
+      //     time — a customer can no longer grant themselves points.
+      allow update: if isSignedIn() && (
+        isAdmin()
+        || (
+          request.auth.uid == userId
+          && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['role', 'points'])
+        )
       );
-      
-      // Only Admins can update roles
-      // Users can update their own non-role fields (like points potentially, though usually that's server-side)
-      // For simplicity, let's say only admins can write to users for now, OR users can write their own but NOT the role field.
-      allow update: if request.auth != null && (
-        // Admin can do anything
-        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin' ||
-        // User can update own doc but NOT the 'role' field
-        (request.auth.uid == userId && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['role']))
-      );
-      
-      // Allow create on signup — enforce role must be 'customer'
-      allow create: if request.auth != null
+
+      // On signup a user creates their own doc, forced to role 'customer'.
+      allow create: if isSignedIn()
         && request.auth.uid == userId
         && request.resource.data.role == 'customer';
     }

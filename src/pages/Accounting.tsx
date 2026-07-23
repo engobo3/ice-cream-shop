@@ -83,7 +83,14 @@ const Accounting: React.FC = () => {
         // Hourly Traffic Init
         const hours = new Array(24).fill(0);
 
+        // Only paid/fulfilled orders count as revenue. Previously this summed
+        // ALL orders, so unpaid PENDING_PAYMENT carts and CANCELLED orders
+        // inflated revenue and COGS.
+        const REVENUE_STATUSES = ['PAID', 'PREPARING', 'READY_FOR_PICKUP', 'FULFILLED', 'COMPLETED'];
+
         ordersData.forEach(order => {
+            if (!REVENUE_STATUSES.includes(order.status as string)) return;
+
             // Convert Cents to Dollars for Stats Calculation
             const amount = (order.totalPrice || 0) / 100;
             totalRev += amount;

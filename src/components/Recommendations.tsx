@@ -19,7 +19,9 @@ const Recommendations: React.FC = () => {
     const [loading, setLoading] = useState(false);
 
     useEffect(() => {
-        if (items.length === 0) {
+        // getRecommendations requires auth (it reads the caller's order history
+        // and burns AI quota). Skip entirely for logged-out visitors.
+        if (items.length === 0 || !currentUser) {
             setRecommendations([]);
             return;
         }
@@ -29,19 +31,19 @@ const Recommendations: React.FC = () => {
         }, 500);
 
         return () => clearTimeout(timer);
-    }, [items.length]);
+    }, [items.length, currentUser]);
 
     const fetchRecommendations = async () => {
         setLoading(true);
         try {
             const fn = httpsCallable(functions, 'getRecommendations');
+            // userId is derived server-side from the auth token now.
             const result = await fn({
                 cartItems: items.map(i => ({
                     flavorId: i.flavorId,
                     name: i.name,
                     type: i.type,
                 })),
-                userId: currentUser?.uid || null,
             });
             const data = result.data as any;
             setRecommendations(data.recommendations || []);

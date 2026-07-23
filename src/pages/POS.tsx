@@ -5,6 +5,7 @@ import { FlavorService } from '../services/FlavorService';
 import { useCheckoutFlow } from '../hooks/useCheckoutFlow';
 import { useShiftClose } from '../hooks/useShiftClose';
 import { useCashPayout } from '../hooks/useCashPayout';
+import { useToast } from '../context/ToastContext';
 import CashPayoutModal from '../components/CashPayoutModal';
 import CloseShiftModal from '../components/CloseShiftModal';
 import type { Flavor } from '../models/Schemas';
@@ -21,12 +22,19 @@ const POS: React.FC = () => {
     const checkout = useCheckoutFlow();
     const shiftClose = useShiftClose();
     const cashPayout = useCashPayout();
+    const toast = useToast();
+
+    const [flavorsError, setFlavorsError] = useState(false);
 
     useEffect(() => {
         FlavorService.getActive()
-            .then(setFlavors)
-            .catch(err => console.warn('Error fetching flavors', err));
-    }, []);
+            .then(flavors => { setFlavors(flavors); setFlavorsError(false); })
+            .catch(err => {
+                console.error('Error fetching flavors', err);
+                setFlavorsError(true);
+                toast.error('Impossible de charger les produits. Vérifiez la connexion.');
+            });
+    }, [toast]);
 
     useEffect(() => {
         const handleResize = () => setIsMobile(window.innerWidth <= MOBILE_BREAKPOINT_PX);
@@ -37,8 +45,11 @@ const POS: React.FC = () => {
     const handleQuickAdd = (flavor: Flavor) => {
         if (!flavor.id) return;
 
+        // Round to whole cents — a percentage discount on an odd price yields
+        // fractional cents otherwise, which then propagate into cart totals and
+        // the order document. Matches the server's Math.round in createPosOrder.
         const price = sale?.isActive
-            ? flavor.price * (1 - sale.discountPercentage / 100)
+            ? Math.round(flavor.price * (1 - sale.discountPercentage / 100))
             : flavor.price;
 
         addToCart({
@@ -92,6 +103,19 @@ const POS: React.FC = () => {
                     )}
                 </div>
 
+                {flavorsError && flavors.length === 0 && (
+                    <div style={{
+                        padding: '2rem', textAlign: 'center', backgroundColor: '#fdecea',
+                        color: '#b71c1c', borderRadius: '10px', marginBottom: '1rem',
+                    }}>
+                        <div style={{ fontSize: '2rem', marginBottom: '0.5rem' }}>⚠️</div>
+                        <div style={{ fontWeight: 600 }}>Produits indisponibles</div>
+                        <div style={{ fontSize: '0.9rem', marginTop: '0.25rem' }}>
+                            Impossible de charger le menu. Rechargez la page ou vérifiez la connexion.
+                        </div>
+                    </div>
+                )}
+
                 <div style={{
                     display: 'grid',
                     gridTemplateColumns: 'repeat(auto-fill, minmax(min(180px, 100%), 1fr))',
@@ -99,7 +123,7 @@ const POS: React.FC = () => {
                 }}>
                     {flavors.map(flavor => {
                         const displayPrice = sale?.isActive
-                            ? flavor.price * (1 - sale.discountPercentage / 100)
+                            ? Math.round(flavor.price * (1 - sale.discountPercentage / 100))
                             : flavor.price;
 
                         return (

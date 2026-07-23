@@ -68,16 +68,33 @@ export const useCheckoutFlow = () => {
         setLoading(true);
 
         try {
-            const amountTenderedCents = amountTendered
-                ? Math.round(parseFloat(amountTendered) * 100)
-                : totalPrice;
-            const changeGivenCents = Math.round(changeDue * 100);
-            const paymentMethod = type.includes('mobile_money') ? 'mobile_money' : 'cash';
-            const paymentDetails = {
-                amountTendered: amountTenderedCents,
-                changeGiven: changeGivenCents,
-                provider: type.includes('mobile_money') ? 'Mobile Money' : undefined,
-            };
+            // Derive the real payment method. Previously 'card' fell through to
+            // 'cash' because only mobile_money was special-cased — so every card
+            // sale was recorded (and reported) as cash.
+            const paymentMethod: 'cash' | 'card' | 'mobile_money' =
+                type === 'card' ? 'card'
+                : type.includes('mobile_money') ? 'mobile_money'
+                : 'cash';
+
+            // Build paymentDetails with only defined fields — the Firestore Web
+            // SDK throws on `undefined` values, which broke cash orders that had
+            // no customer name/phone. Cash tender + change only make sense for
+            // cash; card/mobile carry a provider label instead.
+            const paymentDetails: {
+                amountTendered?: number;
+                changeGiven?: number;
+                provider?: string;
+            } = {};
+            if (paymentMethod === 'cash') {
+                paymentDetails.amountTendered = amountTendered
+                    ? Math.round(parseFloat(amountTendered) * 100)
+                    : totalPrice;
+                paymentDetails.changeGiven = Math.round(changeDue * 100);
+            } else if (paymentMethod === 'mobile_money') {
+                paymentDetails.provider = 'Mobile Money';
+            } else {
+                paymentDetails.provider = 'Carte';
+            }
 
             let orderNumber: number;
 
@@ -86,8 +103,8 @@ export const useCheckoutFlow = () => {
                     items,
                     paymentMethod,
                     paymentDetails,
-                    customerName: customerName || undefined,
-                    customerPhone: mobileNumber || undefined,
+                    ...(customerName ? { customerName } : {}),
+                    ...(mobileNumber ? { customerPhone: mobileNumber } : {}),
                 });
                 if (!res.success) throw new Error(res.error);
                 orderNumber = res.orderNumber;
@@ -102,9 +119,11 @@ export const useCheckoutFlow = () => {
                     source: 'pos',
                     userId: currentUser?.uid || 'staff',
                     discountAmount: 0,
-                    customerName: customerName || undefined,
-                    customerPhone: mobileNumber || undefined,
                     orderNumber: orderNum,
+                    // customerName/customerPhone omitted entirely when empty —
+                    // never passed as `undefined` (Firestore rejects that).
+                    ...(customerName ? { customerName } : {}),
+                    ...(mobileNumber ? { customerPhone: mobileNumber } : {}),
                 });
                 if (!res.success) throw new Error(res.error ?? 'Erreur inconnue');
                 orderNumber = orderNum;

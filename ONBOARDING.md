@@ -318,8 +318,33 @@ There are two order entry points (POS sales and customer web orders), each with 
 
 | Path | Where it runs | Behavior |
 |------|---------------|----------|
-| **Client (legacy)** (default) | [`Cart.tsx`](src/pages/Cart.tsx) + [`OrderService.createOrderClientSide`](src/services/OrderService.ts) | Creates the order, then independently updates the user's points. **Atomicity gap**: order can succeed while points update fails. Also, "Use my points" debits the balance immediately, even if the user abandons checkout. |
-| **Cloud Function** | Server, via [`OrderService.createWebOrderViaFunction`](src/services/OrderService.ts) → [`functions/index.js:createWebOrder`](functions/index.js) | One transaction validates prices, optionally redeems 50 points → $5 off, awards new points (1/$), and writes the PENDING_PAYMENT order. "Use my points" becomes intent-only until checkout — abandoning the cart no longer burns points. |
+| **Client fallback** (functions off) | [`Cart.tsx`](src/pages/Cart.tsx) + [`OrderService.createOrderClientSide`](src/services/OrderService.ts) | Creates a PENDING_PAYMENT order with **no** point manipulation. Payment is collected at the counter (staff use `markOrderPaid`). Redemption/points require the server path. |
+| **Cloud Function** | Server, via [`OrderService.createWebOrderViaFunction`](src/services/OrderService.ts) → [`functions/index.js:createWebOrder`](functions/index.js) | One transaction validates prices, optionally redeems 50 points → $5 off, and writes the PENDING_PAYMENT order. Points are **awarded on payment, not creation** (see §12b). "Use my points" is intent-only until checkout. |
+
+### 12b. Payment — how an order gets PAID
+
+Creating an order does **not** pay for it. A web order starts `PENDING_PAYMENT` and only reaches `PAID` through the server settlement layer. This closes the old dead-end where the site said "confirmed" but no money moved and the kitchen never saw the order.
+
+```
+Cart → createWebOrder (PENDING_PAYMENT)
+     → initiatePayment(orderId)          // server derives amount from the order
+        ├─ mode 'simulated' → app shows "confirm on your phone"
+        │                     → confirmSimulatedPayment(orderId) → PAID
+        └─ mode 'redirect'  → hosted payment page (real provider)
+                              → provider webhook → PAID
+```
+
+- **`settleOrderAsPaid`** ([functions/index.js](functions/index.js)) is the *only* code that writes `PAID`. It is idempotent (webhook retries are safe), awards loyalty points (1 pt/$) in the same transaction, and refuses to resurrect a `CANCELLED` order (flags it for manual reconciliation instead).
+- **`markOrderPaid`** — staff-only, for pay-at-counter.
+- **`cancelOrderAndRefund`** — returns redeemed points and reverses awarded points atomically. The client [`OrderDetails`](src/pages/OrderDetails.tsx) cancel button uses this when functions are on.
+- **`PAYMENT_PROVIDER`** env var picks the processor: `simulated` (default, no credentials — the full demo works) or `flutterwave` (hosted page + signature-verified webhook). **Recommended production provider for DRC: FlexPay** (one API for M-Pesa / Orange Money / Airtel Money in USD + CDF); pawaPay is a clean-docs alternative. The provider lives entirely behind `initiatePayment` + the webhook, so switching is a functions-only change — no client edits.
+
+> **Security:** the webhook never trusts its own payload — it re-verifies the transaction server-to-server, checks that the verified transaction's `tx_ref` matches the order, and checks amount+currency before settling. Web orders can **only** be created by `createWebOrder` (the admin SDK), never by the client — so prices, discounts, and points are always server-authoritative. As a consequence, **online checkout requires `VITE_USE_CLOUD_ORDER_FN=true`**; with it off, customers order at the counter.
+
+> **Known limitations (follow-ups):**
+> - **Order-number collision under high concurrency.** `orderNumber` is `count(today's orders) + 1` inside the transaction; Firestore doesn't predicate-lock query results, so two checkouts in the same instant can mint the same number. Low impact (display only). Proper fix: an atomic `counters/{date}` document.
+> - **`initiatePayment` is not fully idempotent** for the redirect provider — tapping "Payer" twice can open two hosted-payment sessions (same `tx_ref`). `settleOrderAsPaid` is idempotent so the order can't be double-*settled*, but a customer could in theory pay twice; reconcile via the payments ledger.
+> - **No inventory restock or money refund on cancel** — `cancelOrderAndRefund` reverses loyalty points only. Web pickup orders don't reserve inventory, so this matters only if POS cancellation is added later.
 
 ### The flag
 
@@ -330,12 +355,12 @@ There are two order entry points (POS sales and customer web orders), each with 
 
 ### Cutover steps
 
-1. **Deploy both functions:**
+1. **Deploy the functions:**
    ```bash
    cd functions && npm install   # only the first time
-   cd .. && firebase deploy --only functions:createPosOrder,functions:createWebOrder
+   cd .. && firebase deploy --only functions
    ```
-2. **Smoke-test** while the flag is still off — call each via the browser console with small carts, verify the orders land in Firestore correctly (`source: 'pos'` for one, `source: 'web'` for the other; check `totalPrice` and point deltas).
+2. **Smoke-test** while the flag is still off — verify orders land in Firestore correctly (`source: 'pos'`/`'web'`, `totalPrice`, point deltas), and run a `simulated` payment end-to-end (order → `initiatePayment` → `confirmSimulatedPayment` → `PAID` + points awarded).
 3. **Flip the flag** in `.env.local`: `VITE_USE_CLOUD_ORDER_FN=true`. Restart `npm run dev`.
 4. **Watch a few real orders** through both flows. If anything is off, flip the flag back to `false` — no deploy needed, the client paths resume.
 5. **Once stable**, the client-side `OrderService.createOrder` and `createOrderClientSide` can be removed as a follow-up PR. They stay for now as no-redeploy rollback.
@@ -453,4 +478,4 @@ If you ever need to tune these numbers, edit `IDLE_MINUTES_BY_ROLE` in [useIdleL
 
 ---
 
-*Last updated: 2026-05-21. If something here drifts from the code, fix the doc in the same PR as the code change.*
+*Last updated: 2026-07-10. If something here drifts from the code, fix the doc in the same PR as the code change.*

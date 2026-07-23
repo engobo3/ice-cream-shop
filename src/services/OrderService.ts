@@ -40,6 +40,19 @@ export type CreateWebOrderViaFunctionResult =
     }
     | { success: false; error: string };
 
+export type InitiatePaymentResult =
+    | { success: true; mode: 'redirect'; link: string }
+    | { success: true; mode: 'simulated' }
+    | { success: false; error: string };
+
+export type SettleResult =
+    | { success: true; orderNumber?: number; alreadyPaid?: boolean; cancelled?: boolean }
+    | { success: false; error: string };
+
+export type CancelResult =
+    | { success: true; pointsRefunded?: number; alreadyCancelled?: boolean }
+    | { success: false; error: string };
+
 interface BatchData {
     qty: number;
     costPerUnit?: number;
@@ -193,6 +206,70 @@ export const OrderService = {
     },
 
     /**
+     * Starts payment for a PENDING_PAYMENT order. The server derives the amount
+     * from the order doc (never trusts the client) and returns either a hosted
+     * payment link to redirect to, or `mode: 'simulated'` telling the client to
+     * show the confirm-on-phone prompt then call `confirmSimulatedPayment`.
+     */
+    async initiatePayment(orderId: string): Promise<InitiatePaymentResult> {
+        try {
+            const call = httpsCallable<{ orderId: string }, { mode: 'redirect'; link: string } | { mode: 'simulated' }>(
+                functions, 'initiatePayment',
+            );
+            const res = await call({ orderId });
+            if (res.data.mode === 'redirect') {
+                return { success: true, mode: 'redirect', link: res.data.link };
+            }
+            return { success: true, mode: 'simulated' };
+        } catch (error) {
+            return { success: false, error: error instanceof Error ? error.message : 'Erreur de paiement' };
+        }
+    },
+
+    /** Confirms a simulated payment (demo provider only). Server marks the order PAID. */
+    async confirmSimulatedPayment(orderId: string): Promise<SettleResult> {
+        try {
+            const call = httpsCallable<{ orderId: string }, { orderNumber?: number; alreadyPaid?: boolean; cancelled?: boolean }>(
+                functions, 'confirmSimulatedPayment',
+            );
+            const res = await call({ orderId });
+            return { success: true, ...res.data };
+        } catch (error) {
+            return { success: false, error: error instanceof Error ? error.message : 'Erreur de confirmation' };
+        }
+    },
+
+    /** Staff-only: mark a PENDING_PAYMENT order paid at the counter (cash on pickup). */
+    async markOrderPaid(orderId: string): Promise<SettleResult> {
+        try {
+            const call = httpsCallable<{ orderId: string }, { orderNumber?: number; alreadyPaid?: boolean }>(
+                functions, 'markOrderPaid',
+            );
+            const res = await call({ orderId });
+            return { success: true, ...res.data };
+        } catch (error) {
+            return { success: false, error: error instanceof Error ? error.message : 'Erreur' };
+        }
+    },
+
+    /**
+     * Cancels an order server-side, refunding redeemed loyalty points and
+     * reversing awarded points atomically. Prefer this over `cancelOrder`
+     * (which only flips status) whenever the cloud functions are deployed.
+     */
+    async cancelOrderViaFunction(orderId: string, reason?: string): Promise<CancelResult> {
+        try {
+            const call = httpsCallable<{ orderId: string; reason?: string }, { pointsRefunded?: number; alreadyCancelled?: boolean }>(
+                functions, 'cancelOrderAndRefund',
+            );
+            const res = await call({ orderId, reason });
+            return { success: true, ...res.data };
+        } catch (error) {
+            return { success: false, error: error instanceof Error ? error.message : 'Erreur' };
+        }
+    },
+
+    /**
      * Stage transition helpers. Each one updates the status and stamps the
      * corresponding timestamp atomically. Use these instead of `updateStatus`
      * for the customer-visible pipeline so the order detail timeline can show
@@ -250,6 +327,7 @@ export const OrderService = {
     subscribeUserOrders(
         userId: string,
         callback: (orders: Array<Order & { id: string }>) => void,
+        onError?: (err: Error) => void,
     ): Unsubscribe {
         const q = query(
             collection(db, 'orders'),
@@ -259,6 +337,9 @@ export const OrderService = {
         return onSnapshot(q, (snap) => {
             const orders = snap.docs.map(d => ({ ...d.data(), id: d.id }) as Order & { id: string });
             callback(orders);
+        }, (err) => {
+            console.error('subscribeUserOrders error:', err);
+            onError?.(err);
         });
     },
 
@@ -274,7 +355,10 @@ export const OrderService = {
         return snap.size + 1;
     },
 
-    subscribeTodayOrders(callback: (orders: Array<Order & { id: string }>) => void): Unsubscribe {
+    subscribeTodayOrders(
+        callback: (orders: Array<Order & { id: string }>) => void,
+        onError?: (err: Error) => void,
+    ): Unsubscribe {
         const today = new Date();
         today.setHours(0, 0, 0, 0);
         const q = query(
@@ -292,16 +376,26 @@ export const OrderService = {
                 } as Order & { id: string };
             });
             callback(orders);
+        }, (err) => {
+            console.error('subscribeTodayOrders error:', err);
+            onError?.(err);
         });
     },
 
-    subscribeOrder(orderId: string, callback: (order: (Order & { id: string }) | null) => void): Unsubscribe {
+    subscribeOrder(
+        orderId: string,
+        callback: (order: (Order & { id: string }) | null) => void,
+        onError?: (err: Error) => void,
+    ): Unsubscribe {
         return onSnapshot(doc(db, 'orders', orderId), (snap) => {
             if (snap.exists()) {
                 callback({ ...snap.data(), id: snap.id } as Order & { id: string });
             } else {
                 callback(null);
             }
+        }, (err) => {
+            console.error('subscribeOrder error:', err);
+            onError?.(err);
         });
     },
 

@@ -148,7 +148,7 @@ describe('CartContext', () => {
             id: 'f1-cornet',
             flavorId: 'f1',
             name: 'Vanilla',
-            price: '$5.00',
+            price: 500, // cents (integer) — matches the CartItem schema
             type: 'cornet',
             quantity: 3,
             image: 'img.png'

@@ -9,6 +9,8 @@ import type { Order } from '../models/Schemas';
 
 type OrderWithId = Order & { id: string };
 
+const USE_CLOUD_FN = import.meta.env.VITE_USE_CLOUD_ORDER_FN === 'true';
+
 /**
  * The 5-stage customer-visible timeline. We deliberately don't show
  * PENDING_PAYMENT in the timeline — it's just the bootstrap state and the
@@ -63,10 +65,11 @@ const OrderDetails: React.FC = () => {
 
     useEffect(() => {
         if (!id) return;
-        const unsub = OrderService.subscribeOrder(id, (o) => {
-            setOrder(o);
-            setLoading(false);
-        });
+        const unsub = OrderService.subscribeOrder(
+            id,
+            (o) => { setOrder(o); setLoading(false); },
+            () => setLoading(false), // rules reject / offline → stop the spinner, fall through to "introuvable"
+        );
         return () => unsub();
     }, [id]);
 
@@ -91,15 +94,31 @@ const OrderDetails: React.FC = () => {
     const status = order.status as string;
     const rank = STATUS_RANK[status] ?? 0;
     const isCancelled = status === 'CANCELLED';
-    const canCancel = isOwner && !isCancelled && (status === 'PENDING_PAYMENT' || status === 'PAID');
+    // A PENDING_PAYMENT order can be cancelled either way. A PAID order carries
+    // awarded points, so it can only be cancelled through the refunding Cloud
+    // Function — offer it only when that path is available.
+    const canCancel = !!isOwner && !isCancelled
+        && (status === 'PENDING_PAYMENT' || (status === 'PAID' && USE_CLOUD_FN));
 
     const handleCancel = async () => {
         if (!order.id) return;
         if (!window.confirm('Voulez-vous vraiment annuler cette commande ?')) return;
         try {
             setCancelling(true);
-            await OrderService.cancelOrder(order.id, 'Annulée par le client');
-            toast.success('Commande annulée.');
+            // Prefer the server path: it refunds redeemed points and reverses
+            // awarded points atomically. The client-only path just flips status.
+            if (USE_CLOUD_FN) {
+                const res = await OrderService.cancelOrderViaFunction(order.id, 'Annulée par le client');
+                if (!res.success) throw new Error(res.error);
+                if (res.pointsRefunded && res.pointsRefunded > 0) {
+                    toast.success(`Commande annulée. ${res.pointsRefunded} points remboursés.`);
+                } else {
+                    toast.success('Commande annulée.');
+                }
+            } else {
+                await OrderService.cancelOrder(order.id, 'Annulée par le client');
+                toast.success('Commande annulée.');
+            }
         } catch (err) {
             console.error('Cancel failed:', err);
             toast.error("Impossible d'annuler. La commande est peut-être déjà en préparation.");

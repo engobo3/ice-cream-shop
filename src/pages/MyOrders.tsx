@@ -37,13 +37,15 @@ const MyOrders: React.FC = () => {
     // need to setState inside the effect (a no-op that the react-hooks lint
     // flags as a cascading-render risk).
     const [loading, setLoading] = useState(!!currentUser);
+    const [error, setError] = useState(false);
 
     useEffect(() => {
         if (!currentUser) return;
-        const unsub = OrderService.subscribeUserOrders(currentUser.uid, (list) => {
-            setOrders(list);
-            setLoading(false);
-        });
+        const unsub = OrderService.subscribeUserOrders(
+            currentUser.uid,
+            (list) => { setOrders(list); setLoading(false); setError(false); },
+            () => { setLoading(false); setError(true); }, // don't hang on Chargement
+        );
         return () => unsub();
     }, [currentUser]);
 
@@ -63,6 +65,20 @@ const MyOrders: React.FC = () => {
 
     if (loading) {
         return <div className="container section-padding">Chargement...</div>;
+    }
+
+    if (error) {
+        return (
+            <div className="container section-padding" style={{ textAlign: 'center' }}>
+                <h1>Mes commandes</h1>
+                <p style={{ color: '#b71c1c', marginTop: '1.5rem' }}>
+                    Impossible de charger vos commandes. Vérifiez votre connexion et réessayez.
+                </p>
+                <button className="btn btn-primary" style={{ marginTop: '1rem' }} onClick={() => window.location.reload()}>
+                    Réessayer
+                </button>
+            </div>
+        );
     }
 
     if (orders.length === 0) {
