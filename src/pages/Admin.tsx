@@ -13,21 +13,14 @@ const Admin: React.FC = () => {
     const navigate = useNavigate();
     const [flavors, setFlavors] = useState<Flavor[]>([]);
     const [loading, setLoading] = useState(true);
-    const [saleForm, setSaleForm] = useState({ active: false, percent: 10, msg: '' });
-
-    useEffect(() => {
-        if (!currentUser) {
-            navigate('/login');
-            return;
-        }
-        fetchFlavors();
-    }, [currentUser, navigate]);
-
-    useEffect(() => {
-        if (sale) {
-            setSaleForm({ active: sale.isActive, percent: sale.discountPercentage, msg: sale.message });
-        }
-    }, [sale]);
+    // The sale form mirrors the live config until the admin edits it; keeping
+    // the edited copy separate avoids syncing state inside an effect.
+    type SaleForm = { active: boolean; percent: number; msg: string };
+    const [saleFormEdits, setSaleForm] = useState<SaleForm | null>(null);
+    const saleForm: SaleForm = saleFormEdits
+        ?? (sale
+            ? { active: sale.isActive, percent: sale.discountPercentage, msg: sale.message }
+            : { active: false, percent: 10, msg: '' });
 
     const fetchFlavors = async () => {
         const querySnapshot = await getDocs(collection(db, "flavors"));
@@ -37,10 +30,16 @@ const Admin: React.FC = () => {
     };
 
     useEffect(() => {
-        if (currentUser) {
-            fetchFlavors();
+        if (!currentUser) {
+            navigate('/login');
+            return;
         }
-    }, [currentUser]);
+        // Fetch-on-mount; the compiler lint reports the loader's setState calls
+        // as synchronous even though they follow an await.
+        // eslint-disable-next-line react-hooks/set-state-in-effect
+        void fetchFlavors();
+    }, [currentUser, navigate]);
+
 
     if (authLoading || (!currentUser && loading)) return <div className="container section-padding">Chargement...</div>;
     if (!currentUser) return null;

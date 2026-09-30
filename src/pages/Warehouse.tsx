@@ -47,29 +47,6 @@ const Warehouse: React.FC = () => {
     const [genCount, setGenCount] = useState(10);
     const [labels, setLabels] = useState<string[]>([]);
 
-    // Scanner
-    useEffect(() => {
-        // ... (Scanner code unchanged) ...
-        if (activeTab === 'stow' || activeTab === 'audit') {
-            const scanner = new Html5QrcodeScanner(
-                "reader",
-                { fps: 10, qrbox: { width: 250, height: 250 } },
-                false
-            );
-            scanner.render(onScanSuccess, (_) => { });
-            return () => { scanner.clear().catch(console.error); };
-        }
-    }, [activeTab]);
-
-    const onScanSuccess = (decodedText: string) => {
-        setScanResult(decodedText);
-        if (activeTab === 'stow') setStowBin(decodedText);
-        if (activeTab === 'audit') {
-            setAuditBin(decodedText);
-            fetchBinContents(decodedText);
-        }
-    };
-
     const fetchBinContents = async (bin: string) => {
         const batches = await InventoryService.getBinContents(bin);
         setAuditBatches(batches);
@@ -77,6 +54,29 @@ const Warehouse: React.FC = () => {
         batches.forEach((b: any) => initialAdjustments[b.id] = b.qty);
         setAuditAdjustments(initialAdjustments);
     };
+
+    const onScanSuccess = (decodedText: string) => {
+        setScanResult(decodedText);
+        if (activeTab === 'stow') setStowBin(decodedText);
+        if (activeTab === 'audit') {
+            setAuditBin(decodedText);
+            void fetchBinContents(decodedText);
+        }
+    };
+
+    // Scanner
+    useEffect(() => {
+        if (activeTab === 'stow' || activeTab === 'audit') {
+            const scanner = new Html5QrcodeScanner(
+                "reader",
+                { fps: 10, qrbox: { width: 250, height: 250 } },
+                false
+            );
+            scanner.render(onScanSuccess, () => { });
+            return () => { scanner.clear().catch(console.error); };
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- onScanSuccess reads activeTab, which is already the dependency
+    }, [activeTab]);
 
     const handleStow = async () => {
         if (!stowBin || !stowItem || !stowQty) return;

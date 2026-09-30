@@ -45,14 +45,6 @@ const ScheduleCalendar: React.FC = () => {
     const startStr = toDateStr(weekDates[0]);
     const endStr = toDateStr(weekDates[6]);
 
-    useEffect(() => {
-        loadData();
-    }, [weekStart]);
-
-    useEffect(() => {
-        ShiftService.getStaffUsers().then(setStaff).catch(console.error);
-    }, []);
-
     const loadData = async () => {
         setLoading(true);
         try {
@@ -63,6 +55,15 @@ const ScheduleCalendar: React.FC = () => {
         }
         setLoading(false);
     };
+
+    useEffect(() => {
+        void loadData();
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- loadData is recreated every render; weekStart is the real trigger
+    }, [weekStart]);
+
+    useEffect(() => {
+        ShiftService.getStaffUsers().then(setStaff).catch(console.error);
+    }, []);
 
     const handleAddShift = async (e: React.FormEvent) => {
         e.preventDefault();

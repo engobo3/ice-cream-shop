@@ -118,7 +118,7 @@ export const InventoryService = {
             );
             const snapshot = await getDocs(q);
             return snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as InventoryBatch));
-        } catch (e) {
+        } catch {
             console.warn("Falling back to client-side filtering for pick search");
             // Fallback for missing index
             const qSimple = query(collection(db, 'inventory_batches'), where('qty', '>', 0));

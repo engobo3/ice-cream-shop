@@ -42,14 +42,6 @@ const Accounting: React.FC = () => {
         reserveFund: 0
     });
 
-    useEffect(() => {
-        if (!authLoading && !currentUser) {
-            navigate('/login');
-        } else if (currentUser) {
-            fetchData();
-        }
-    }, [currentUser, authLoading, navigate]);
-
     const fetchData = async () => {
         try {
             const [ordersSnap, expensesSnap] = await Promise.all([
@@ -149,6 +141,15 @@ const Accounting: React.FC = () => {
             reserveFund: totalRev * 0.05
         });
     };
+
+    useEffect(() => {
+        if (!authLoading && !currentUser) {
+            navigate('/login');
+        } else if (currentUser) {
+            void fetchData();
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- fetchData is recreated every render; auth state is the real trigger
+    }, [currentUser, authLoading, navigate]);
 
     const handleAddExpense = async () => {
         if (!expenseForm.amount || !expenseForm.description) return;

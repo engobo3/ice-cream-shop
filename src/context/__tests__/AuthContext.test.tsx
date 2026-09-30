@@ -1,6 +1,6 @@
 import { vi } from 'vitest';
 
-import { render, screen, act } from '@testing-library/react';
+import { render, renderHook, screen, act } from '@testing-library/react';
 import { AuthProvider, useAuth } from '../AuthContext';
 import {
     mockOnAuthStateChanged,
@@ -70,18 +70,14 @@ describe('AuthContext', () => {
         });
         mockCreateUserWithEmailAndPassword.mockResolvedValueOnce({ user: { uid: '1' } });
 
-        let authHook: ReturnType<typeof useAuth>;
-        function Grabber() {
-            authHook = useAuth();
-            return null;
-        }
+        let authHook!: { current: ReturnType<typeof useAuth> };
 
         await act(async () => {
-            render(<AuthProvider><Grabber /></AuthProvider>);
+            ({ result: authHook } = renderHook(() => useAuth(), { wrapper: AuthProvider }));
         });
 
         await act(async () => {
-            await authHook!.signup('a@b.com', 'pass123');
+            await authHook.current.signup('a@b.com', 'pass123');
         });
 
         expect(mockCreateUserWithEmailAndPassword).toHaveBeenCalledWith(expect.anything(), 'a@b.com', 'pass123');
@@ -94,18 +90,14 @@ describe('AuthContext', () => {
         });
         mockSignInWithEmailAndPassword.mockResolvedValueOnce({});
 
-        let authHook: ReturnType<typeof useAuth>;
-        function Grabber() {
-            authHook = useAuth();
-            return null;
-        }
+        let authHook!: { current: ReturnType<typeof useAuth> };
 
         await act(async () => {
-            render(<AuthProvider><Grabber /></AuthProvider>);
+            ({ result: authHook } = renderHook(() => useAuth(), { wrapper: AuthProvider }));
         });
 
         await act(async () => {
-            await authHook!.login('a@b.com', 'pass123');
+            await authHook.current.login('a@b.com', 'pass123');
         });
 
         expect(mockSignInWithEmailAndPassword).toHaveBeenCalledWith(expect.anything(), 'a@b.com', 'pass123');
@@ -118,18 +110,14 @@ describe('AuthContext', () => {
         });
         mockSignOut.mockResolvedValueOnce(undefined);
 
-        let authHook: ReturnType<typeof useAuth>;
-        function Grabber() {
-            authHook = useAuth();
-            return null;
-        }
+        let authHook!: { current: ReturnType<typeof useAuth> };
 
         await act(async () => {
-            render(<AuthProvider><Grabber /></AuthProvider>);
+            ({ result: authHook } = renderHook(() => useAuth(), { wrapper: AuthProvider }));
         });
 
         await act(async () => {
-            await authHook!.logout();
+            await authHook.current.logout();
         });
 
         expect(mockSignOut).toHaveBeenCalledOnce();

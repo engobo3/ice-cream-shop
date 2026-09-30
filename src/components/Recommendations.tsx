@@ -18,21 +18,6 @@ const Recommendations: React.FC = () => {
     const [recommendations, setRecommendations] = useState<Recommendation[]>([]);
     const [loading, setLoading] = useState(false);
 
-    useEffect(() => {
-        // getRecommendations requires auth (it reads the caller's order history
-        // and burns AI quota). Skip entirely for logged-out visitors.
-        if (items.length === 0 || !currentUser) {
-            setRecommendations([]);
-            return;
-        }
-
-        const timer = setTimeout(() => {
-            fetchRecommendations();
-        }, 500);
-
-        return () => clearTimeout(timer);
-    }, [items.length, currentUser]);
-
     const fetchRecommendations = async () => {
         setLoading(true);
         try {
@@ -52,6 +37,22 @@ const Recommendations: React.FC = () => {
         }
         setLoading(false);
     };
+
+    useEffect(() => {
+        // getRecommendations requires auth (it reads the caller's order history
+        // and burns AI quota). Skip entirely for logged-out visitors.
+        if (items.length === 0 || !currentUser) {
+            setRecommendations([]);
+            return;
+        }
+
+        const timer = setTimeout(() => {
+            void fetchRecommendations();
+        }, 500);
+
+        return () => clearTimeout(timer);
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- re-fetch only when the item count or user changes, not on every cart edit
+    }, [items.length, currentUser]);
 
     const handleAdd = (rec: Recommendation) => {
         addToCart({

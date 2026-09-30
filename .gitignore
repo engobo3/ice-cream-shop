@@ -22,3 +22,10 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Claude Code session files (launch.json is shared and stays tracked)
+.claude/worktrees/
+.claude/settings.local.json
+
+# Windows artifact created by `> nul` redirects
+nul

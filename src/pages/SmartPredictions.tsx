@@ -29,7 +29,12 @@ const SmartPredictions: React.FC = () => {
         setLoading(false);
     };
 
-    useEffect(() => { loadPredictions(); }, []);
+    useEffect(() => {
+        // Load-on-mount: the loader flips `loading` before its first await,
+        // which the compiler lint reports as a synchronous setState.
+        // eslint-disable-next-line react-hooks/set-state-in-effect
+        void loadPredictions();
+    }, []);
 
     const fmt = (cents: number) => `$${(cents / 100).toFixed(2)}`;
 

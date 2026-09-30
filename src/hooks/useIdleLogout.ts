@@ -59,7 +59,9 @@ export const useIdleLogout = (): void => {
         navigateRef.current = navigate;
     });
 
-    const lastActivityRef = useRef<number>(Date.now());
+    // Initialised to 0 (not Date.now(), which is impure during render); the
+    // effect below stamps the real start time when a session begins.
+    const lastActivityRef = useRef<number>(0);
     const warnedRef = useRef(false);
     const loggingOutRef = useRef(false);
 

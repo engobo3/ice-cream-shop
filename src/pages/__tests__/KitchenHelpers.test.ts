@@ -1,4 +1,4 @@
-import { cleanPhone, buildWhatsAppUrl, minutesAgo, formatTime } from '../KitchenOrders';
+import { cleanPhone, buildWhatsAppUrl, minutesAgo, formatTime } from '../../utils/kitchen';
 
 describe('KitchenOrders helpers', () => {
     describe('cleanPhone', () => {

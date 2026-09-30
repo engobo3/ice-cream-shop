@@ -8,6 +8,7 @@ export default defineConfig({
         globals: true,
         environment: 'jsdom',
         setupFiles: './src/test/setup.ts',
-        exclude: ['tests/e2e/**', 'node_modules/**', 'functions/**'],
+        // `.claude/**` keeps stray worktrees from being collected twice.
+        exclude: ['tests/e2e/**', 'node_modules/**', 'functions/**', '.claude/**'],
     },
 });

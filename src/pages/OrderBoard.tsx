@@ -29,7 +29,8 @@ const OrderBoard: React.FC = () => {
         return () => clearInterval(interval);
     }, []);
 
-    const now = Date.now();
+    // Derived from the ticking clock state so the render stays pure.
+    const now = clock.getTime();
     // "En préparation" lane: paid (queued), actively preparing, plus legacy
     // lowercase 'completed' written by very old code.
     const preparing = orders.filter(o => {

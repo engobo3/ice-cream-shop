@@ -38,11 +38,6 @@ const PayrollCalculator: React.FC = () => {
     const monthStart = TimeLogService.getMonthStart(monthOffset);
     const monthLabel = `${MONTHS_FR[monthStart.getMonth()]} ${monthStart.getFullYear()}`;
 
-    useEffect(() => {
-        loadPayroll();
-        setConfirmed(false);
-    }, [monthOffset]);
-
     const loadPayroll = async () => {
         setLoading(true);
         try {
@@ -91,6 +86,12 @@ const PayrollCalculator: React.FC = () => {
         }
         setLoading(false);
     };
+
+    useEffect(() => {
+        void loadPayroll();
+        setConfirmed(false);
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- loadPayroll is recreated every render; monthOffset is the real trigger
+    }, [monthOffset]);
 
     const updateBonus = (id: string, bonus: number) => {
         setStaffPayroll(prev => prev.map(s =>

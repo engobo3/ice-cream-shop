@@ -1,9 +1,9 @@
 import { vi } from 'vitest';
 
-import { render, act } from '@testing-library/react';
+import { renderHook, act } from '@testing-library/react';
 import { UserProvider, useUser } from '../UserContext';
 import {
-    mockOnSnapshot, mockUpdateDoc, mockSetDoc, mockAddDoc, mockIncrement,
+    mockOnSnapshot, mockUpdateDoc, mockAddDoc, mockIncrement,
 } from '../../test/firebaseMocks';
 
 // Mock AuthContext
@@ -28,15 +28,14 @@ describe('UserContext', () => {
             setupUserSnapshot({ points: 100, tier: 'Bronze', role: 'customer' });
             mockUpdateDoc.mockResolvedValue(undefined);
 
-            let hook: ReturnType<typeof useUser>;
-            function Grabber() { hook = useUser(); return null; }
+            let hook!: { current: ReturnType<typeof useUser> };
 
             await act(async () => {
-                render(<UserProvider><Grabber /></UserProvider>);
+                ({ result: hook } = renderHook(() => useUser(), { wrapper: UserProvider }));
             });
 
             await act(async () => {
-                await hook!.addPoints(50);
+                await hook.current.addPoints(50);
             });
 
             expect(mockUpdateDoc).toHaveBeenCalled();
@@ -48,16 +47,15 @@ describe('UserContext', () => {
         it('returns false when points < amount', async () => {
             setupUserSnapshot({ points: 20, tier: 'Bronze', role: 'customer' });
 
-            let hook: ReturnType<typeof useUser>;
-            function Grabber() { hook = useUser(); return null; }
+            let hook!: { current: ReturnType<typeof useUser> };
 
             await act(async () => {
-                render(<UserProvider><Grabber /></UserProvider>);
+                ({ result: hook } = renderHook(() => useUser(), { wrapper: UserProvider }));
             });
 
             let result: boolean | undefined;
             await act(async () => {
-                result = await hook!.redeemPoints(50);
+                result = await hook.current.redeemPoints(50);
             });
 
             expect(result).toBe(false);
@@ -68,16 +66,15 @@ describe('UserContext', () => {
             setupUserSnapshot({ points: 100, tier: 'Bronze', role: 'customer' });
             mockUpdateDoc.mockResolvedValue(undefined);
 
-            let hook: ReturnType<typeof useUser>;
-            function Grabber() { hook = useUser(); return null; }
+            let hook!: { current: ReturnType<typeof useUser> };
 
             await act(async () => {
-                render(<UserProvider><Grabber /></UserProvider>);
+                ({ result: hook } = renderHook(() => useUser(), { wrapper: UserProvider }));
             });
 
             let result: boolean | undefined;
             await act(async () => {
-                result = await hook!.redeemPoints(50);
+                result = await hook.current.redeemPoints(50);
             });
 
             expect(result).toBe(true);
@@ -91,15 +88,14 @@ describe('UserContext', () => {
             mockAddDoc.mockResolvedValue({ id: 'log-1' });
             mockUpdateDoc.mockResolvedValue(undefined);
 
-            let hook: ReturnType<typeof useUser>;
-            function Grabber() { hook = useUser(); return null; }
+            let hook!: { current: ReturnType<typeof useUser> };
 
             await act(async () => {
-                render(<UserProvider><Grabber /></UserProvider>);
+                ({ result: hook } = renderHook(() => useUser(), { wrapper: UserProvider }));
             });
 
             await act(async () => {
-                await hook!.clockInOut();
+                await hook.current.clockInOut();
             });
 
             expect(mockAddDoc).toHaveBeenCalledWith(
@@ -113,15 +109,14 @@ describe('UserContext', () => {
             mockAddDoc.mockResolvedValue({ id: 'log-1' });
             mockUpdateDoc.mockResolvedValue(undefined);
 
-            let hook: ReturnType<typeof useUser>;
-            function Grabber() { hook = useUser(); return null; }
+            let hook!: { current: ReturnType<typeof useUser> };
 
             await act(async () => {
-                render(<UserProvider><Grabber /></UserProvider>);
+                ({ result: hook } = renderHook(() => useUser(), { wrapper: UserProvider }));
             });
 
             await act(async () => {
-                await hook!.clockInOut();
+                await hook.current.clockInOut();
             });
 
             expect(mockAddDoc).toHaveBeenCalledWith(
@@ -137,15 +132,14 @@ describe('UserContext', () => {
             mockAddDoc.mockResolvedValue({ id: 'log-1' });
             mockUpdateDoc.mockResolvedValue(undefined);
 
-            let hook: ReturnType<typeof useUser>;
-            function Grabber() { hook = useUser(); return null; }
+            let hook!: { current: ReturnType<typeof useUser> };
 
             await act(async () => {
-                render(<UserProvider><Grabber /></UserProvider>);
+                ({ result: hook } = renderHook(() => useUser(), { wrapper: UserProvider }));
             });
 
             await act(async () => {
-                await hook!.startLunch();
+                await hook.current.startLunch();
             });
 
             expect(mockAddDoc).toHaveBeenCalledWith(
@@ -157,15 +151,14 @@ describe('UserContext', () => {
         it('does nothing when not clocked in', async () => {
             setupUserSnapshot({ points: 0, isClockedIn: false, role: 'employee' });
 
-            let hook: ReturnType<typeof useUser>;
-            function Grabber() { hook = useUser(); return null; }
+            let hook!: { current: ReturnType<typeof useUser> };
 
             await act(async () => {
-                render(<UserProvider><Grabber /></UserProvider>);
+                ({ result: hook } = renderHook(() => useUser(), { wrapper: UserProvider }));
             });
 
             await act(async () => {
-                await hook!.startLunch();
+                await hook.current.startLunch();
             });
 
             expect(mockAddDoc).not.toHaveBeenCalled();

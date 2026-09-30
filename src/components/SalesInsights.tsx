@@ -35,7 +35,10 @@ const SalesInsights: React.FC = () => {
     };
 
     useEffect(() => {
-        fetchInsights();
+        // Fetch-on-mount: the loader flips `loading` before its first await,
+        // which the compiler lint reports as a synchronous setState.
+        // eslint-disable-next-line react-hooks/set-state-in-effect
+        void fetchInsights();
     }, []);
 
     const trendIcon = insights?.revenueTrend === 'increasing' ? '▲'

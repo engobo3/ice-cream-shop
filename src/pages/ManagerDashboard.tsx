@@ -33,10 +33,6 @@ const ManagerDashboard: React.FC = () => {
     const [allStaff, setAllStaff] = useState<StaffUser[]>([]);
     const [loading, setLoading] = useState(true);
 
-    useEffect(() => {
-        loadDashboard();
-    }, []);
-
     const loadDashboard = async () => {
         try {
             await Promise.all([
@@ -132,6 +128,11 @@ const ManagerDashboard: React.FC = () => {
             setAllStaff(staff);
         } catch { /* ignore */ }
     };
+
+    useEffect(() => {
+        void loadDashboard();
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- load once on mount
+    }, []);
 
     const handleSalaryUpdate = async (userId: string, salaryCents: number) => {
         try {

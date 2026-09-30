@@ -34,30 +34,32 @@ export const useUser = () => {
 
 export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
     const { currentUser } = useAuth();
-    const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
-    const [loadingProfile, setLoadingProfile] = useState(true);
+    // The snapshot is keyed by uid so that a stale profile from a previous
+    // session is never shown for a different user, and "loading" can be derived
+    // instead of being reset inside the effect.
+    const [snapshot, setSnapshot] = useState<{ uid: string; profile: UserProfile | null } | null>(null);
 
     useEffect(() => {
-        if (!currentUser) {
-            setUserProfile(null);
-            setLoadingProfile(false);
-            return;
-        }
+        if (!currentUser) return;
 
-        const userRef = doc(db, 'users', currentUser.uid);
+        const uid = currentUser.uid;
+        const userRef = doc(db, 'users', uid);
 
         const unsubscribe = onSnapshot(userRef, (docSnap) => {
             if (docSnap.exists()) {
-                setUserProfile(docSnap.data() as UserProfile);
+                setSnapshot({ uid, profile: docSnap.data() as UserProfile });
             } else {
                 // Initialize profile if it doesn't exist
                 setDoc(userRef, { points: 0, tier: 'Bronze', role: 'customer' });
+                setSnapshot({ uid, profile: null });
             }
-            setLoadingProfile(false);
         });
 
         return unsubscribe;
     }, [currentUser]);
+
+    const userProfile = currentUser && snapshot?.uid === currentUser.uid ? snapshot.profile : null;
+    const loadingProfile = !!currentUser && snapshot?.uid !== currentUser.uid;
 
     const addPoints = async (amount: number) => {
         if (!currentUser) return;

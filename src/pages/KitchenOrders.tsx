@@ -2,37 +2,9 @@ import React, { useState, useEffect } from 'react';
 import { OrderService } from '../services/OrderService';
 import type { Order } from '../models/Schemas';
 import { useToast } from '../context/ToastContext';
+import { formatTime, minutesAgo, buildWhatsAppUrl } from '../utils/kitchen';
 
 type OrderWithId = Order & { id: string };
-
-function formatTime(timestamp: any): string {
-    if (!timestamp) return '';
-    const date = timestamp.toDate ? timestamp.toDate() : new Date(timestamp.seconds ? timestamp.seconds * 1000 : timestamp);
-    return date.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
-}
-
-function minutesAgo(timestamp: any): number {
-    if (!timestamp) return 0;
-    const date = timestamp.toDate ? timestamp.toDate() : new Date(timestamp.seconds ? timestamp.seconds * 1000 : timestamp);
-    return Math.floor((Date.now() - date.getTime()) / 60000);
-}
-
-function cleanPhone(phone: string): string {
-    return phone.replace(/[\s\-().+]/g, '');
-}
-
-function buildWhatsAppUrl(phone: string, orderNumber?: number): string {
-    const cleaned = cleanPhone(phone);
-    // Add DRC country code if not present
-    const fullNumber = cleaned.startsWith('243') ? cleaned : `243${cleaned}`;
-    const message = encodeURIComponent(
-        `Bonjour! Votre commande SCOOPS${orderNumber ? ` n°${orderNumber}` : ''} est prête. Venez la récupérer!`
-    );
-    return `https://wa.me/${fullNumber}?text=${message}`;
-}
-
-// Exported for testing
-export { formatTime, minutesAgo, cleanPhone, buildWhatsAppUrl };
 
 const KitchenOrders: React.FC = () => {
     const [orders, setOrders] = useState<OrderWithId[]>([]);

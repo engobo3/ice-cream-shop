@@ -1,6 +1,6 @@
 import { vi } from 'vitest';
 
-import { render, screen, act } from '@testing-library/react';
+import { render, renderHook, screen, act } from '@testing-library/react';
 import { SaleProvider, useSale } from '../SaleContext';
 import { mockOnSnapshot, mockUpdateDoc, mockSetDoc } from '../../test/firebaseMocks';
 
@@ -77,15 +77,14 @@ describe('SaleContext', () => {
             setupSnapshot({ isActive: false, discountPercentage: 10, message: 'Test' });
             mockUpdateDoc.mockResolvedValueOnce(undefined);
 
-            let saleHook: ReturnType<typeof useSale>;
-            function Grabber() { saleHook = useSale(); return null; }
+            let saleHook!: { current: ReturnType<typeof useSale> };
 
             await act(async () => {
-                render(<SaleProvider><Grabber /></SaleProvider>);
+                ({ result: saleHook } = renderHook(() => useSale(), { wrapper: SaleProvider }));
             });
 
             await act(async () => {
-                await saleHook!.toggleSale(true, 25, 'New promo');
+                await saleHook.current.toggleSale(true, 25, 'New promo');
             });
 
             expect(mockUpdateDoc).toHaveBeenCalledWith(
